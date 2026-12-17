@@ -141,12 +141,14 @@ a { color: var(--accent-ink); }
 .ri-tool:hover, .ri-tool:focus-visible { background: var(--accent-soft); color: var(--accent-ink); outline: none; }
 .ri-tool:focus-visible { box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 35%, transparent); }
 .ri-tool:disabled { opacity: .25; cursor: default; }
-.recipe-list.delete-mode .ri-tools { display: none; }
-.recipe-list.delete-mode .ri-wrap { grid-template-columns: minmax(0, 1fr); }
-.recipe-list.delete-mode .ri { grid-template-columns: minmax(0, 1fr) auto; padding-right: 10px; }
-.recipe-list.delete-mode .ri-drag { display: none; }
-.recipe-list.delete-mode .ri:hover { background: var(--danger-soft); }
-.recipe-list.delete-mode .ri:hover .ri-title { color: var(--danger); }
+.recipe-list.deleting .ri-tools { display: none; }
+.recipe-list.deleting .ri-wrap { grid-template-columns: minmax(0, 1fr); }
+.recipe-list.deleting .ri { grid-template-columns: minmax(0, 1fr) auto; padding-right: 10px; }
+.recipe-list.deleting .ri-drag { display: none; }
+.recipe-list.deleting .ri:hover { background: var(--danger-soft); }
+.recipe-list.deleting .ri:hover .ri-title { color: var(--danger); }
+.delete-bulk { margin: -2px 14px 8px; }
+.delete-bulk .btn { width: 100%; justify-content: center; padding: 7px 10px; font-size: 12px; }
 .ri.active { background: var(--panel); border-color: var(--line); box-shadow: 0 2px 8px rgba(40, 32, 22, .05); }
 .ri-main { display: block; min-width: 0; }
 .ri-title {

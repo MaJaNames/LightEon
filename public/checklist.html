@@ -6,9 +6,9 @@
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="#f4f1ea">
 <title>Чек-лист рецептов — Эон Света</title>
-<link rel="stylesheet" href="css/theme.css?v=17">
-<link rel="stylesheet" href="css/checklist.css?v=17">
-<script src="js/core/theme.js?v=17"></script>
+<link rel="stylesheet" href="css/theme.css?v=18">
+<link rel="stylesheet" href="css/checklist.css?v=18">
+<script src="js/core/theme.js?v=18"></script>
 </head>
 <body>
 <div class="app">
@@ -40,6 +40,9 @@
       <span>Удаление</span>
       <span class="delete-mode-hint">нажмите на рецепт</span>
     </label>
+    <div class="delete-bulk" id="deleteBulk" hidden>
+      <button class="btn danger" id="deleteVisibleBtn" type="button">Удалить все рецепты</button>
+    </div>
 
     <div class="list-summary"><span>Рецепты</span><span id="listSummary">0 готово</span></div>
     <div class="recipe-list" id="recipeList"></div>
@@ -80,15 +83,15 @@
 <input type="file" id="importFile" accept=".json,application/json" hidden>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-<script src="js/core/util.js?v=17"></script>
-<script src="data/site-data.js?v=17"></script>
-<script src="js/checklist/config.js?v=17"></script>
-<script src="js/checklist/utils.js?v=17"></script>
-<script src="js/checklist/atlas.js?v=17"></script>
-<script src="js/checklist/map.js?v=17"></script>
-<script src="js/checklist/parser.js?v=17"></script>
-<script src="js/checklist/store.js?v=17"></script>
-<script src="js/checklist/catalog.js?v=17"></script>
-<script src="js/checklist/app.js?v=17"></script>
+<script src="js/core/util.js?v=18"></script>
+<script src="data/site-data.js?v=18"></script>
+<script src="js/checklist/config.js?v=18"></script>
+<script src="js/checklist/utils.js?v=18"></script>
+<script src="js/checklist/atlas.js?v=18"></script>
+<script src="js/checklist/map.js?v=18"></script>
+<script src="js/checklist/parser.js?v=18"></script>
+<script src="js/checklist/store.js?v=18"></script>
+<script src="js/checklist/catalog.js?v=18"></script>
+<script src="js/checklist/app.js?v=18"></script>
 </body>
 </html>

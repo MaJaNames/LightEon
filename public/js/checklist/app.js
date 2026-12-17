@@ -132,7 +132,17 @@ function renderList() {
   if (deleteToggle) deleteToggle.checked = deleteMode;
   const deleteLabel = $('#deleteModeLabel');
   if (deleteLabel) deleteLabel.classList.toggle('on', deleteMode);
-  listEl.classList.toggle('delete-mode', deleteMode);
+  listEl.classList.toggle('deleting', deleteMode);
+  const list = visibleRecipes();
+  const deleteBulk = $('#deleteBulk');
+  const deleteVisibleBtn = $('#deleteVisibleBtn');
+  if (deleteBulk) deleteBulk.hidden = !deleteMode;
+  if (deleteVisibleBtn) {
+    deleteVisibleBtn.disabled = !list.length;
+    deleteVisibleBtn.textContent = list.length && list.length < all
+      ? `Удалить видимые (${fmt(list.length)} из ${fmt(all)})`
+      : `Удалить все рецепты${all ? ` (${fmt(all)})` : ''}`;
+  }
   $('#fAllCount').textContent = all;
   $('#fActiveCount').textContent = counted.length - done;
   $('#fDoneCount').textContent = done;
@@ -140,7 +150,6 @@ function renderList() {
   $$('.chip-btn').forEach((btn) => btn.classList.toggle('active', btn.dataset.filter === state.filter));
 
   const scrollTop = listEl.scrollTop;
-  const list = visibleRecipes();
   if (!all) {
     listEl.innerHTML = '<div class="list-empty">Добавьте первый рецепт — и он появится здесь.</div>';
     return;
@@ -2057,23 +2066,37 @@ async function copySummaryResources() {
   toast(`Скопировано ${entries.length} ${plural(entries.length, 'ресурс', 'ресурса', 'ресурсов')}`);
 }
 
-function deleteRecipe(recipe) {
-  if (!recipe) return;
-  const idx = state.recipes.findIndex((item) => item.id === recipe.id);
-  if (idx < 0) return;
+function deleteRecipes(recipes) {
+  const targets = (Array.isArray(recipes) ? recipes : [recipes]).filter(Boolean);
+  if (!targets.length) return 0;
+  const ids = new Set(targets.map((recipe) => recipe.id));
   state.deleted = todayDeleted();
-  state.deleted.push({
-    archiveId: uid(),
-    deletedAt: Date.now(),
-    recipe: normalizeRecipe(recipe)
+  const now = Date.now();
+  let removed = 0;
+  targets.forEach((recipe, index) => {
+    const idx = state.recipes.findIndex((item) => item.id === recipe.id);
+    if (idx < 0) return;
+    const [entry] = state.recipes.splice(idx, 1);
+    state.deleted.push({
+      archiveId: uid(),
+      deletedAt: now + index,
+      recipe: normalizeRecipe(entry)
+    });
+    removed += 1;
   });
-  state.recipes.splice(idx, 1);
-  if (state.selectedId === recipe.id) state.selectedId = null;
+  if (!removed) return 0;
+  if (state.selectedId && ids.has(state.selectedId)) state.selectedId = null;
   saveState();
   renderAll();
   if (!state.recipes.length) {
     try { history.replaceState(null, '', location.pathname + location.search); } catch (err) { /* ignore */ }
   }
+  return removed;
+}
+
+function deleteRecipe(recipe) {
+  if (!recipe) return;
+  if (!deleteRecipes([recipe])) return;
   toast('Рецепт удалён — можно вернуть до конца дня');
 }
 
@@ -2109,6 +2132,33 @@ function restoreDeleted(archiveId) {
   toast('Рецепт возвращён');
 }
 
+function restoreAllDeleted() {
+  const list = todayDeleted();
+  if (!list.length) {
+    modal.close();
+    return;
+  }
+  const entries = list.splice(0, list.length);
+  const existingIds = new Set(state.recipes.map((recipe) => recipe.id));
+  entries.forEach((entry) => {
+    const recipe = normalizeRecipe(entry.recipe);
+    if (existingIds.has(recipe.id)) recipe.id = uid();
+    existingIds.add(recipe.id);
+    syncRecipeFromInventory(recipe);
+    state.recipes.push(recipe);
+  });
+  const last = state.recipes[state.recipes.length - 1];
+  if (last) state.selectedId = last.id;
+  state.view = 'recipes';
+  state.filter = 'all';
+  state.query = '';
+  searchInput.value = '';
+  saveState();
+  renderAll();
+  modal.close();
+  toast(`Возвращено рецептов: ${fmt(entries.length)}`);
+}
+
 function openDeleted() {
   const list = todayDeleted().slice().sort((a, b) => b.deletedAt - a.deletedAt);
   const rows = list.length
@@ -2137,6 +2187,7 @@ function openDeleted() {
       <div class="del-list">${rows}</div>
     </div>
     <div class="modal-foot">
+      ${list.length ? `<button class="btn ghost small" type="button" data-restore-all>Вернуть все (${fmt(list.length)})</button>` : ''}
       <span class="spacer"></span>
       <button class="btn ghost" type="button" data-close>Закрыть</button>
     </div>
@@ -2144,6 +2195,8 @@ function openDeleted() {
     $$('[data-restore]', modal).forEach((button) => {
       button.addEventListener('click', () => restoreDeleted(button.dataset.restore));
     });
+    const restoreAllBtn = $('[data-restore-all]', modal);
+    if (restoreAllBtn) restoreAllBtn.addEventListener('click', restoreAllDeleted);
   });
 }
 
@@ -2653,6 +2706,23 @@ if (deleteModeInput) {
   });
 }
 
+const deleteVisibleBtn = $('#deleteVisibleBtn');
+if (deleteVisibleBtn) {
+  deleteVisibleBtn.addEventListener('click', () => {
+    if (!deleteMode) return;
+    const targets = visibleRecipes();
+    if (!targets.length) return;
+    const all = state.recipes.length;
+    const question = targets.length === all
+      ? `Удалить все рецепты (${fmt(all)})? Они попадут в «Удалённые за сегодня» — вернуть можно будет до конца дня.`
+      : `Удалить видимые рецепты (${fmt(targets.length)} из ${fmt(all)})? Они попадут в «Удалённые за сегодня» — вернуть можно будет до конца дня.`;
+    if (!window.confirm(question)) return;
+    deleteMode = false;
+    const removed = deleteRecipes(targets);
+    if (removed) toast(`Удалено рецептов: ${fmt(removed)} — можно вернуть до конца дня`);
+  });
+}
+
 searchInput.addEventListener('input', () => {
   state.query = searchInput.value;
   const changed = selectFirstVisible();
@@ -2951,6 +3021,10 @@ detail.addEventListener('click', (event) => {
   if (action === 'catalogaddall') {
     const found = filteredCatalogRecipes();
     if (!found.length) return;
+    if (found.length > 10) {
+      const question = `Добавить в чек-лист ${fmt(found.length)} ${plural(found.length, 'рецепт', 'рецепта', 'рецептов')}?`;
+      if (!window.confirm(question)) return;
+    }
     const added = addCatalogToChecklist(found);
     toast(added
       ? `Добавлено в чек-лист: ${fmt(added)} ${plural(added, 'рецепт', 'рецепта', 'рецептов')}`
