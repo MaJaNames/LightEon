@@ -1543,6 +1543,36 @@ $('#importFile').addEventListener('change', (event) => {
         return;
       }
 
+      const overwrite = $('#importOverwrite') && $('#importOverwrite').checked;
+
+      if (overwrite) {
+        state.recipes = incoming;
+        if (data && data.inventory && typeof data.inventory === 'object' && !Array.isArray(data.inventory)) {
+          const migrated = CK.migrateInventory
+            ? CK.migrateInventory(data.inventory, state.recipes)
+            : data.inventory;
+          const newInv = {};
+          Object.keys(migrated).forEach((key) => {
+            const amount = Math.floor(Number(migrated[key]));
+            if (Number.isFinite(amount) && amount > 0) newInv[key] = amount;
+          });
+          state.inventory = newInv;
+        } else {
+          state.inventory = {};
+        }
+        syncAllFromInventory();
+        const first = incoming.length ? incoming[0] : null;
+        if (first) state.selectedId = first.id;
+        state.view = 'recipes';
+        state.filter = 'all';
+        state.query = '';
+        searchInput.value = '';
+        saveState();
+        renderAll();
+        toast(`Импорт: перезаписано ${incoming.length} ${plural(incoming.length, 'рецепт', 'рецепта', 'рецептов')}`);
+        return;
+      }
+
       if (data && data.inventory && typeof data.inventory === 'object' && !Array.isArray(data.inventory)) {
         const migrated = CK.migrateInventory
           ? CK.migrateInventory(data.inventory, incoming.concat(state.recipes))
