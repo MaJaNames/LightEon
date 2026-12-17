@@ -5835,6 +5835,126 @@
           "need": 10
         }
       ]
+    },
+    {
+      "num": 518,
+      "type": "Cart",
+      "title": "Эфирная платформа",
+      "rarity": "Н",
+      "ether": 0,
+      "items": [
+        {
+          "name": "Феррум",
+          "cat": "Ore",
+          "icon": "Leaf_Coin",
+          "need": 1600
+        },
+        {
+          "name": "Титанит",
+          "cat": "Ore",
+          "icon": "Leaf_Coin",
+          "need": 1600
+        },
+        {
+          "name": "Сухоцвет малый",
+          "cat": "Herb",
+          "icon": "Leaf_Coin",
+          "need": 160
+        },
+        {
+          "name": "Энэус",
+          "cat": "Ore",
+          "icon": "Bronze_Coin",
+          "need": 800
+        },
+        {
+          "name": "Шкура песчаного варана",
+          "cat": "Res",
+          "icon": "Bronze_Coin",
+          "need": 800
+        },
+        {
+          "name": "Дюралит",
+          "cat": "Ore",
+          "icon": "Silver_Coin",
+          "need": 400
+        },
+        {
+          "name": "Панцирь оазисного щелкуна",
+          "cat": "Res",
+          "icon": "Silver_Coin",
+          "need": 400
+        },
+        {
+          "name": "Живая древесная кость",
+          "cat": "Res",
+          "icon": "Gold_Coin",
+          "need": 200
+        },
+        {
+          "name": "Эльдранит",
+          "cat": "Ore",
+          "icon": "Gold_Coin",
+          "need": 200
+        },
+        {
+          "name": "Островная звёздница",
+          "cat": "Herb",
+          "icon": "Sky_Coin",
+          "need": 20
+        },
+        {
+          "name": "Горное Сердце",
+          "cat": "Ore",
+          "icon": "Sky_Coin",
+          "need": 100
+        },
+        {
+          "name": "Звёздница",
+          "cat": "Fish",
+          "icon": "Sky_Coin",
+          "need": 10
+        },
+        {
+          "name": "Сердце-камень",
+          "cat": "Res",
+          "icon": "Gold_Coin",
+          "need": 10
+        },
+        {
+          "name": "Ядро существа (Небо)",
+          "cat": "Core",
+          "icon": "Sky_Coin",
+          "need": 1
+        },
+        {
+          "name": "Эссенция эфира (Небо)",
+          "cat": "Res",
+          "icon": "Sky_Coin",
+          "need": 100
+        }
+      ]
+    },
+    {
+      "num": 522,
+      "type": "Creat",
+      "title": "Небесный атлант с эфирной платформой",
+      "rarity": "Н",
+      "ether": 0,
+      "items": [
+        {
+          "name": "Небесный атлант",
+          "cat": "Other",
+          "icon": "Sky_Coin",
+          "need": 1
+        },
+        {
+          "name": "Эфирная платформа",
+          "cat": "Other",
+          "icon": "Sky_Coin",
+          "need": 1
+        }
+      ]
     }
   ]
 }

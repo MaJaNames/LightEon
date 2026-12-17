@@ -5715,6 +5715,108 @@
           "need": 200
         }
       ]
+    },
+    {
+      "num": 517,
+      "type": "Cart",
+      "title": "Грузовая платформа",
+      "rarity": "З",
+      "ether": 0,
+      "items": [
+        {
+          "name": "Феррум",
+          "cat": "Ore",
+          "icon": "Leaf_Coin",
+          "need": 800
+        },
+        {
+          "name": "Полая звериная кость",
+          "cat": "Res",
+          "icon": "Leaf_Coin",
+          "need": 800
+        },
+        {
+          "name": "Одуванчик луговой",
+          "cat": "Herb",
+          "icon": "Leaf_Coin",
+          "need": 80
+        },
+        {
+          "name": "Астралит",
+          "cat": "Ore",
+          "icon": "Bronze_Coin",
+          "need": 400
+        },
+        {
+          "name": "Горная козья шкура",
+          "cat": "Res",
+          "icon": "Bronze_Coin",
+          "need": 400
+        },
+        {
+          "name": "Таргениум",
+          "cat": "Ore",
+          "icon": "Silver_Coin",
+          "need": 200
+        },
+        {
+          "name": "Шкура водопадной пантеры",
+          "cat": "Res",
+          "icon": "Silver_Coin",
+          "need": 200
+        },
+        {
+          "name": "Карнеум",
+          "cat": "Ore",
+          "icon": "Gold_Coin",
+          "need": 100
+        },
+        {
+          "name": "Небесный пескарь",
+          "cat": "Fish",
+          "icon": "Gold_Coin",
+          "need": 20
+        },
+        {
+          "name": "Живая Древесина",
+          "cat": "Res",
+          "icon": "Gold_Coin",
+          "need": 10
+        },
+        {
+          "name": "Ядро существа (Золото)",
+          "cat": "Core",
+          "icon": "Gold_Coin",
+          "need": 1
+        },
+        {
+          "name": "Эссенция эфира (Золото)",
+          "cat": "Res",
+          "icon": "Gold_Coin",
+          "need": 100
+        }
+      ]
+    },
+    {
+      "num": 521,
+      "type": "Creat",
+      "title": "Златоспинный мастодонт с платформой",
+      "rarity": "З",
+      "ether": 0,
+      "items": [
+        {
+          "name": "Златоспинный мастодонт",
+          "cat": "Other",
+          "icon": "Gold_Coin",
+          "need": 1
+        },
+        {
+          "name": "Грузовая платформа",
+          "cat": "Other",
+          "icon": "Gold_Coin",
+          "need": 1
+        }
+      ]
     }
   ]
 }

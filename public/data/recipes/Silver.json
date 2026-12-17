@@ -4281,6 +4281,84 @@
           "need": 300
         }
       ]
+    },
+    {
+      "num": 516,
+      "type": "Cart",
+      "title": "Караванный фургон",
+      "rarity": "С",
+      "ether": 0,
+      "items": [
+        {
+          "name": "Титанит",
+          "cat": "Ore",
+          "icon": "Leaf_Coin",
+          "need": 400
+        },
+        {
+          "name": "Грубая звериная шкура",
+          "cat": "Res",
+          "icon": "Leaf_Coin",
+          "need": 400
+        },
+        {
+          "name": "Росник дорожный",
+          "cat": "Herb",
+          "icon": "Leaf_Coin",
+          "need": 40
+        },
+        {
+          "name": "Аэрит",
+          "cat": "Ore",
+          "icon": "Bronze_Coin",
+          "need": 200
+        },
+        {
+          "name": "Хвойная купава",
+          "cat": "Herb",
+          "icon": "Bronze_Coin",
+          "need": 20
+        },
+        {
+          "name": "Панцирь оазисного щелкуна",
+          "cat": "Res",
+          "icon": "Silver_Coin",
+          "need": 100
+        },
+        {
+          "name": "Вересковый карп",
+          "cat": "Fish",
+          "icon": "Silver_Coin",
+          "need": 20
+        },
+        {
+          "name": "Эссенция эфира (Серебро)",
+          "cat": "Res",
+          "icon": "Silver_Coin",
+          "need": 100
+        }
+      ]
+    },
+    {
+      "num": 520,
+      "type": "Creat",
+      "title": "Шестиногий мегатерий с фургоном",
+      "rarity": "С",
+      "ether": 0,
+      "items": [
+        {
+          "name": "Шестиногий мегатерий",
+          "cat": "Other",
+          "icon": "Silver_Coin",
+          "need": 1
+        },
+        {
+          "name": "Караванный фургон",
+          "cat": "Other",
+          "icon": "Silver_Coin",
+          "need": 1
+        }
+      ]
     }
   ]
 }
