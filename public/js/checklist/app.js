@@ -28,6 +28,7 @@ const toastEl = $('#toast');
 
 let toastTimer = null;
 let invLocOpen = false;
+let mapComposing = false;
 
 function toast(message) {
   toastEl.textContent = message;
@@ -189,6 +190,7 @@ function openWhereToGet(key) {
     </div>
     <div class="modal-body">${bodyHTML}</div>
     <div class="modal-foot">
+      ${entry ? `<button class="btn ghost" type="button" data-map-pick="${esc(entry.key)}">Показать на карте</button>` : ''}
       <span class="spacer"></span>
       <button class="btn ghost" type="button" data-close>Закрыть</button>
     </div>
@@ -386,7 +388,7 @@ function selectRecipe(id) {
 
 function syncHash() {
   try {
-    if (state.view === 'summary' || state.view === 'inventory') {
+    if (state.view === 'summary' || state.view === 'inventory' || state.view === 'map') {
       history.replaceState(null, '', `#${state.view}`);
       return;
     }
@@ -402,16 +404,18 @@ function updateViewUI() {
     tab.setAttribute('aria-selected', active ? 'true' : 'false');
     tab.tabIndex = active ? 0 : -1;
   });
+  detail.classList.toggle('map-view', state.view === 'map');
 }
 
 function renderCurrent() {
   if (state.view === 'summary') renderSummary();
   else if (state.view === 'inventory') renderInventory();
+  else if (state.view === 'map') renderMap();
   else renderDetail();
 }
 
 function setView(view) {
-  state.view = ['recipes', 'summary', 'inventory'].includes(view) ? view : 'recipes';
+  state.view = ['recipes', 'summary', 'inventory', 'map'].includes(view) ? view : 'recipes';
   saveState();
   updateViewUI();
   renderList();
@@ -1087,6 +1091,294 @@ function refreshInventory() {
   }
 }
 
+/* ---------- Карта мира ---------- */
+const MAP_BADGE_LIMIT = 9;
+
+function mapSelectedList() {
+  return Array.isArray(state.mapSelected) ? state.mapSelected : [];
+}
+
+function mapSelectedItems() {
+  const byKey = new Map((CK.ATLAS || []).map((entry) => [entry.key, entry]));
+  const out = [];
+  const seen = new Set();
+  mapSelectedList().forEach((key) => {
+    if (seen.has(key)) return;
+    const entry = byKey.get(key);
+    if (!entry) return;
+    seen.add(key);
+    out.push({ key, entry, num: out.length + 1, color: CK.mapResourceColor(out.length) });
+  });
+  return out;
+}
+
+function mapMatchesByHex(selected) {
+  const result = new Map();
+  (CK.MAP_LOCATIONS || []).forEach((hex) => {
+    result.set(hex.id, selected.filter((item) => CK.mapEntryInHex(item.entry, hex)));
+  });
+  return result;
+}
+
+function mapBadgesHTML(hits) {
+  if (!hits.length) return '';
+  const shown = hits.length > MAP_BADGE_LIMIT
+    ? hits.slice(0, MAP_BADGE_LIMIT - 1).concat([{ plus: hits.length - (MAP_BADGE_LIMIT - 1) }])
+    : hits;
+  const cols = Math.min(3, shown.length);
+  const rows = Math.ceil(shown.length / cols);
+  return `<g class="map-hex-badges">${shown.map((item, index) => {
+    const col = index % cols;
+    const row = Math.floor(index / cols);
+    const x = (col - (cols - 1) / 2) * 21;
+    const y = (row - (rows - 1) / 2) * 21;
+    if (item.plus) {
+      return `<g class="map-badge map-badge-plus"><circle cx="${x}" cy="${y}" r="10"/><text x="${x}" y="${y + 3.6}">+${item.plus}</text></g>`;
+    }
+    return `<g class="map-badge"><circle cx="${x}" cy="${y}" r="10" fill="${item.color}"/><text x="${x}" y="${y + 3.6}">${item.num}</text></g>`;
+  }).join('')}</g>`;
+}
+
+function mapSvgHTML(selected) {
+  const geo = CK.MAP_GEOMETRY;
+  const matches = mapMatchesByHex(selected);
+  const defs = [];
+  const lines = CK.MAP_LINKS.map((link) => {
+    const from = geo.positions[link.from];
+    const to = geo.positions[link.to];
+    return `<line class="map-link" x1="${from.x.toFixed(1)}" y1="${from.y.toFixed(1)}" x2="${to.x.toFixed(1)}" y2="${to.y.toFixed(1)}"/>`;
+  }).join('');
+  const hexes = CK.MAP_LOCATIONS.map((hex) => {
+    const pos = geo.positions[hex.id];
+    const hits = matches.get(hex.id) || [];
+    let fill = '';
+    if (hits.length === 1) {
+      fill = `<polygon class="map-hex-fill" points="${CK.MAP_HEX_POINTS}" fill="${hits[0].color}"/>`;
+    } else if (hits.length > 1) {
+      const gradientId = `map-grad-${hex.id}`;
+      const stops = hits.map((item, index) => {
+        const start = (index / hits.length) * 100;
+        const end = ((index + 1) / hits.length) * 100;
+        return `<stop offset="${start.toFixed(2)}%" stop-color="${item.color}"/><stop offset="${end.toFixed(2)}%" stop-color="${item.color}"/>`;
+      }).join('');
+      defs.push(`<linearGradient id="${gradientId}" x1="0" y1="0" x2="1" y2="1">${stops}</linearGradient>`);
+      fill = `<polygon class="map-hex-fill" points="${CK.MAP_HEX_POINTS}" fill="url(#${gradientId})"/>`;
+    }
+    const stateClass = hits.length ? ' has-match' : (selected.length ? ' no-match' : '');
+    const nums = hits.map((item) => item.num).join(', ');
+    const aria = hits.length ? `${hex.name}: ресурсы № ${nums}` : hex.name;
+    return `<g class="map-hex${stateClass}" transform="translate(${pos.x.toFixed(1)},${pos.y.toFixed(1)})" data-map-loc="${hex.id}" role="button" tabindex="0" aria-label="${esc(aria)}">
+      <polygon class="map-hex-base" points="${CK.MAP_HEX_POINTS}"/>
+      ${fill}
+      <polygon class="map-hex-edge" points="${CK.MAP_HEX_POINTS}"/>
+      ${mapBadgesHTML(hits)}
+      <foreignObject x="-110" y="28" width="220" height="50"><div xmlns="http://www.w3.org/1999/xhtml" class="map-hex-label"><span>${esc(hex.name)}</span></div></foreignObject>
+    </g>`;
+  }).join('');
+  return `<svg class="map-svg" viewBox="${geo.viewBox}" role="group" aria-label="Локации мира"><defs>${defs.join('')}</defs>${lines}${hexes}</svg>`;
+}
+
+function mapPickerState() {
+  const selected = mapSelectedItems();
+  const selectedMap = new Map(selected.map((item) => [item.key, item]));
+  const query = String(state.mapQuery || '').trim().toLowerCase();
+  const filtered = (CK.ATLAS || []).filter((entry) => {
+    if (!query) return true;
+    const haystack = [entry.name, entry.activity, entry.rarity, entry.rarityWord, (entry.locations || []).join(' ')].join(' ').toLowerCase();
+    return haystack.includes(query);
+  });
+  const rank = new Map((CK.ATLAS_RARITY_ORDER || []).map((code, index) => [code, index]));
+  const activityOrder = (CK.ATLAS_ACTIVITIES || []).slice();
+  filtered.forEach((entry) => {
+    if (!activityOrder.includes(entry.activity)) activityOrder.push(entry.activity);
+  });
+  const groups = activityOrder.map((activity) => {
+    const entries = filtered
+      .filter((entry) => entry.activity === activity)
+      .slice()
+      .sort((a, b) => ((rank.get(a.rarity) ?? 99) - (rank.get(b.rarity) ?? 99)) || a.name.localeCompare(b.name, 'ru'));
+    return { activity, entries };
+  }).filter((group) => group.entries.length);
+  return { selected, selectedMap, filtered, groups };
+}
+
+function mapPickerListHTML(data) {
+  if (!data.filtered.length) return '<div class="map-picker-empty">Ничего не найдено. Измените запрос.</div>';
+  return data.groups.map((group) => `<section class="map-pick-group">
+    <h3>${esc(group.activity)}<span>${group.entries.length}</span></h3>
+    <div class="map-pick-items">${group.entries.map((entry) => {
+      const picked = data.selectedMap.get(entry.key);
+      return `<label class="map-opt${picked ? ' on' : ''}">
+        <input type="checkbox" data-map-res="${esc(entry.key)}"${picked ? ' checked' : ''}>
+        <span class="map-opt-mark${picked ? ' on' : ''}"${picked ? ` style="--res:${picked.color}"` : ''}>${picked ? picked.num : ''}</span>
+        <span class="map-opt-name">${esc(entry.name)}</span>
+        ${rarityBadgeHTML(entry.rarity)}
+      </label>`;
+    }).join('')}</div>
+  </section>`).join('');
+}
+
+function mapPickerCountText(data) {
+  const picked = data.selected.length;
+  return `Ресурсов: ${fmt(data.filtered.length)}${picked ? ` · выбрано ${picked}` : ''}`;
+}
+
+function refreshMapPicker() {
+  if (state.view !== 'map') return;
+  const data = mapPickerState();
+  const list = detail.querySelector('[data-map-picker]');
+  const scrollTop = list ? list.scrollTop : 0;
+  if (list) {
+    list.innerHTML = mapPickerListHTML(data);
+    list.scrollTop = scrollTop;
+  }
+  const count = detail.querySelector('[data-map-count]');
+  if (count) count.textContent = mapPickerCountText(data);
+}
+
+function mapLegendHTML(selected) {
+  if (!selected.length) {
+    return '<div class="map-legend-hint">Выберите ресурсы в списке справа — на карте появятся их номера и цвета. Нажмите на гекс, чтобы посмотреть ресурсы локации.</div>';
+  }
+  return `<div class="map-legend-list">${selected.map((item) => {
+    const places = item.entry.allLocations ? 'Все локации' : (item.entry.locations || []).join(', ');
+    const title = `${item.entry.name}${places ? ` — ${places}` : ''}`;
+    return `<button class="map-chip" type="button" data-map-remove="${esc(item.key)}" title="${esc(title)}. Нажмите, чтобы убрать.">
+      <span class="map-chip-num" style="--res:${item.color}">${item.num}</span>
+      <span class="map-chip-name">${esc(item.entry.name)}</span>
+      <span class="map-chip-rarity">${esc(item.entry.rarity)}</span>
+      <span class="map-chip-x" aria-hidden="true">✕</span>
+    </button>`;
+  }).join('')}</div>`;
+}
+
+function renderMap() {
+  const active = document.activeElement;
+  const activeRes = active && active.dataset ? (active.dataset.mapRes || '') : '';
+  const keepFocus = !!(active && active.id === 'mapSearch');
+  const caret = keepFocus ? active.selectionStart : null;
+  const prevList = detail.querySelector('.map-picker-list');
+  const panelScroll = prevList ? prevList.scrollTop : 0;
+
+  detail.dataset.recipeId = '';
+  document.title = 'Карта — Чек-лист';
+
+  const data = mapPickerState();
+  const selected = data.selected;
+  const metaText = `${(CK.MAP_LOCATIONS || []).length} локаций · ${fmt((CK.ATLAS || []).length)} ресурсов в атласе`;
+
+  detail.innerHTML = `<div class="map-page">
+    <div class="detail-head">
+      <div class="kicker"><span>Карта мира</span></div>
+      <div class="title-row"><h1>Локации и ресурсы</h1></div>
+      <div class="meta">${esc(metaText)}. Расположение и связи гексов как на eonsveta.com/map; нажмите на гекс, чтобы открыть список ресурсов локации.</div>
+    </div>
+    <div class="map-layout">
+      <section class="map-board-card" aria-label="Карта мира">
+        <div class="map-selection">
+          <div class="map-selection-head">
+            <b>${selected.length ? `На карте: ${selected.length} ${plural(selected.length, 'ресурс', 'ресурса', 'ресурсов')}` : 'Ресурсы не выбраны'}</b>
+            ${selected.length ? '<button class="map-clear" type="button" data-act="mapclear">Снять выбор</button>' : ''}
+          </div>
+          ${mapLegendHTML(selected)}
+        </div>
+        <div class="map-scroll">${mapSvgHTML(selected)}</div>
+      </section>
+      <aside class="map-side" aria-label="Выбор ресурсов">
+        <div class="map-picker-head">
+          <input id="mapSearch" type="search" placeholder="Поиск ресурса…" value="${esc(state.mapQuery || '')}" aria-label="Поиск ресурса на карте" autocomplete="off" spellcheck="false">
+          <div class="map-picker-meta"><span data-map-count>${esc(mapPickerCountText(data))}</span></div>
+        </div>
+        <div class="map-picker-list" data-map-picker>${mapPickerListHTML(data)}</div>
+      </aside>
+    </div>
+  </div>`;
+
+  const nextList = detail.querySelector('.map-picker-list');
+  if (nextList) nextList.scrollTop = panelScroll;
+  if (keepFocus) {
+    const input = $('#mapSearch', detail);
+    if (input) {
+      input.focus();
+      if (caret != null) {
+        try { input.setSelectionRange(caret, caret); } catch (err) { /* ignore */ }
+      }
+    }
+  } else if (activeRes) {
+    const target = Array.prototype.slice.call(detail.querySelectorAll('[data-map-res]'))
+      .find((el) => el.dataset.mapRes === activeRes);
+    if (target) {
+      try { target.focus({ preventScroll: true }); } catch (err) { target.focus(); }
+    }
+  }
+}
+
+function mapEntriesByActivity(entries) {
+  const rank = new Map((CK.ATLAS_RARITY_ORDER || []).map((code, index) => [code, index]));
+  const order = CK.ATLAS_ACTIVITIES || [];
+  const groups = new Map();
+  entries.forEach((entry) => {
+    if (!groups.has(entry.activity)) groups.set(entry.activity, []);
+    groups.get(entry.activity).push(entry);
+  });
+  return [...groups.keys()]
+    .sort((a, b) => {
+      const ia = order.indexOf(a);
+      const ib = order.indexOf(b);
+      return (ia < 0 ? 999 : ia) - (ib < 0 ? 999 : ib) || a.localeCompare(b, 'ru');
+    })
+    .map((activity) => ({
+      activity,
+      entries: groups.get(activity).slice().sort((a, b) => (
+        ((rank.get(a.rarity) ?? 99) - (rank.get(b.rarity) ?? 99)) || a.name.localeCompare(b.name, 'ru')
+      ))
+    }));
+}
+
+function mapLocationRowHTML(entry) {
+  const selected = mapSelectedList().includes(entry.key);
+  const meta = [
+    entry.chance ? `шанс: ${entry.chance}` : '',
+    entry.upto ? `до: ${entry.upto}` : '',
+    entry.stock ? `запас: ${entry.stock}` : ''
+  ].filter(Boolean).join(' · ');
+  return `<div class="map-loc-row">
+    <span class="map-loc-name">${esc(entry.name)}</span>${rarityBadgeHTML(entry.rarity)}
+    ${meta ? `<span class="map-loc-meta">${esc(meta)}</span>` : ''}
+    <button class="map-loc-pick${selected ? ' on' : ''}" type="button" data-map-pick="${esc(entry.key)}" title="${selected ? 'Ресурс уже выбран на карте' : 'Показать ресурс на карте'}">${selected ? '✓ На карте' : '＋ На карту'}</button>
+  </div>`;
+}
+
+function mapLocationGroupsHTML(entries) {
+  return mapEntriesByActivity(entries).map((group) => `<section class="map-loc-group">
+    <h3>${esc(group.activity)}<span>${group.entries.length}</span></h3>
+    <div class="map-loc-items">${group.entries.map(mapLocationRowHTML).join('')}</div>
+  </section>`).join('');
+}
+
+function openMapLocation(hexId) {
+  const hex = (CK.MAP_LOCATIONS || []).find((item) => item.id === hexId);
+  if (!hex) return;
+  const entries = CK.mapLocationEntries(hex);
+  const specific = entries.filter((entry) => !entry.allLocations);
+  const common = entries.filter((entry) => entry.allLocations);
+  openModal(`<div class="modal-card map-loc-modal">
+    <div class="modal-head">
+      <h2>${esc(hex.name)}</h2>
+      <button class="icon-btn" type="button" data-close aria-label="Закрыть">✕</button>
+    </div>
+    <div class="modal-body">
+      <p class="hint">Ресурсы атласа для этой локации. Кнопка «На карту» добавит ресурс в выбор и подсветит его на карте.</p>
+      ${specific.length ? mapLocationGroupsHTML(specific) : '<p class="where-meta">В этой локации нет ресурсов, привязанных только к ней.</p>'}
+      ${common.length ? `<details class="map-loc-common"><summary>Доступно во всех локациях <span>${common.length}</span></summary>${mapLocationGroupsHTML(common)}</details>` : ''}
+    </div>
+    <div class="modal-foot">
+      <span class="spacer"></span>
+      <button class="btn ghost" type="button" data-close>Закрыть</button>
+    </div>
+  </div>`);
+}
+
 function renderAll() {
   ensureSelection();
   updateViewUI();
@@ -1297,6 +1589,23 @@ function openModal(html, setup) {
 
 modal.addEventListener('close', () => { modal.innerHTML = ''; });
 modal.addEventListener('click', (event) => {
+  const mapPick = event.target.closest('[data-map-pick]');
+  if (mapPick) {
+    const key = mapPick.dataset.mapPick || '';
+    const entry = (CK.ATLAS || []).find((item) => item.key === key);
+    if (entry) {
+      const list = Array.isArray(state.mapSelected) ? state.mapSelected.slice() : [];
+      const already = list.includes(key);
+      if (!already) list.push(key);
+      state.mapSelected = list;
+      saveState();
+      modal.close();
+      if (state.view !== 'map') setView('map');
+      else renderMap();
+      toast(already ? 'Ресурс уже выбран на карте' : `Ресурс «${entry.name}» показан на карте`);
+    }
+    return;
+  }
   if (event.target.closest('[data-close]')) {
     modal.close();
     return;
@@ -1661,7 +1970,7 @@ function closeSidebar() {
 function applyHashSelection() {
   const hash = String(location.hash || '').replace(/^#/, '');
   if (!hash) return;
-  if (hash.toLowerCase() === 'summary' || hash.toLowerCase() === 'inventory') {
+  if (hash.toLowerCase() === 'summary' || hash.toLowerCase() === 'inventory' || hash.toLowerCase() === 'map') {
     state.view = hash.toLowerCase();
     return;
   }
@@ -1744,6 +2053,21 @@ listEl.addEventListener('click', (event) => {
 });
 
 detail.addEventListener('click', (event) => {
+  const mapLocEl = event.target.closest('[data-map-loc]');
+  if (mapLocEl) {
+    openMapLocation(mapLocEl.dataset.mapLoc);
+    return;
+  }
+
+  const mapRemoveEl = event.target.closest('[data-map-remove]');
+  if (mapRemoveEl) {
+    const key = mapRemoveEl.dataset.mapRemove || '';
+    state.mapSelected = mapSelectedList().filter((item) => item !== key);
+    saveState();
+    renderMap();
+    return;
+  }
+
   const whereEl = event.target.closest('[data-act="where"]');
   if (whereEl) {
     const row = whereEl.closest('[data-key]');
@@ -1900,6 +2224,12 @@ detail.addEventListener('click', (event) => {
     toast('Запас очищен');
     return;
   }
+  if (action === 'mapclear') {
+    state.mapSelected = [];
+    saveState();
+    renderMap();
+    return;
+  }
 
   const recipe = selectedRecipe();
   if (!recipe) return;
@@ -1985,6 +2315,11 @@ detail.addEventListener('input', (event) => {
     if (!invComposing) renderInventory();
     return;
   }
+  if (event.target.id === 'mapSearch') {
+    state.mapQuery = event.target.value;
+    if (!mapComposing) refreshMapPicker();
+    return;
+  }
   const sumInput = event.target.closest('.sum-got');
   if (sumInput) {
     const raw = sumInput.value.trim();
@@ -2021,6 +2356,24 @@ detail.addEventListener('input', (event) => {
 });
 
 detail.addEventListener('change', (event) => {
+  if (event.target.matches('[data-map-res]')) {
+    const key = event.target.dataset.mapRes || '';
+    if (key && (CK.ATLAS || []).some((entry) => entry.key === key)) {
+      const list = mapSelectedList().slice();
+      const index = list.indexOf(key);
+      if (index >= 0) list.splice(index, 1);
+      else list.push(key);
+      state.mapSelected = list;
+      saveState();
+      renderMap();
+      const target = Array.prototype.slice.call(detail.querySelectorAll('[data-map-res]'))
+        .find((el) => el.dataset.mapRes === key);
+      if (target) {
+        try { target.focus({ preventScroll: true }); } catch (err) { target.focus(); }
+      }
+    }
+    return;
+  }
   if (event.target.id === 'sumHideDone') {
     state.summaryHideDone = event.target.checked;
     saveState();
@@ -2089,6 +2442,7 @@ detail.addEventListener('change', (event) => {
 detail.addEventListener('compositionstart', (event) => {
   if (event.target.id === 'sumSearch') sumComposing = true;
   if (event.target.id === 'invSearch') invComposing = true;
+  if (event.target.id === 'mapSearch') mapComposing = true;
 });
 
 detail.addEventListener('compositionend', (event) => {
@@ -2102,7 +2456,21 @@ detail.addEventListener('compositionend', (event) => {
     invComposing = false;
     state.invQuery = event.target.value;
     renderInventory();
+    return;
   }
+  if (event.target.id === 'mapSearch') {
+    mapComposing = false;
+    state.mapQuery = event.target.value;
+    refreshMapPicker();
+  }
+});
+
+detail.addEventListener('keydown', (event) => {
+  if (event.key !== 'Enter' && event.key !== ' ') return;
+  const mapLocEl = event.target.closest ? event.target.closest('[data-map-loc]') : null;
+  if (!mapLocEl) return;
+  event.preventDefault();
+  openMapLocation(mapLocEl.dataset.mapLoc);
 });
 
 function syncCounterInput(event) {
@@ -2144,6 +2512,7 @@ document.addEventListener('keydown', (event) => {
     event.preventDefault();
     const target = state.view === 'summary' ? $('#sumSearch', detail)
       : state.view === 'inventory' ? $('#invSearch', detail)
+      : state.view === 'map' ? $('#mapSearch', detail)
       : searchInput;
     if (target) {
       target.focus();

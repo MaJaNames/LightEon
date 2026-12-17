@@ -1,4 +1,4 @@
-﻿<!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="ru" data-theme="light">
 <head>
 <meta charset="utf-8">
@@ -6,9 +6,9 @@
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="#f4f1ea">
 <title>Чек-лист рецептов — Эон Света</title>
-<link rel="stylesheet" href="css/theme.css?v=9">
-<link rel="stylesheet" href="css/checklist.css?v=9">
-<script src="js/core/theme.js?v=9"></script>
+<link rel="stylesheet" href="css/theme.css?v=10">
+<link rel="stylesheet" href="css/checklist.css?v=10">
+<script src="js/core/theme.js?v=10"></script>
 </head>
 <body>
 <div class="app">
@@ -62,6 +62,7 @@
         <button class="view-tab" type="button" role="tab" data-view="recipes" aria-selected="true">Рецепты</button>
         <button class="view-tab" type="button" role="tab" data-view="summary" aria-selected="false">Сводка ресурсов</button>
         <button class="view-tab" type="button" role="tab" data-view="inventory" aria-selected="false">Инвентарь</button>
+        <button class="view-tab" type="button" role="tab" data-view="map" aria-selected="false">Карта</button>
       </div>
     </div>
     <section class="detail" id="detail" tabindex="-1"></section>
@@ -72,13 +73,14 @@
 <input type="file" id="importFile" accept=".json,application/json" hidden>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-<script src="js/core/util.js?v=9"></script>
-<script src="data/site-data.js?v=9"></script>
-<script src="js/checklist/config.js?v=9"></script>
-<script src="js/checklist/utils.js?v=9"></script>
-<script src="js/checklist/atlas.js?v=9"></script>
-<script src="js/checklist/parser.js?v=9"></script>
-<script src="js/checklist/store.js?v=9"></script>
-<script src="js/checklist/app.js?v=9"></script>
+<script src="js/core/util.js?v=10"></script>
+<script src="data/site-data.js?v=10"></script>
+<script src="js/checklist/config.js?v=10"></script>
+<script src="js/checklist/utils.js?v=10"></script>
+<script src="js/checklist/atlas.js?v=10"></script>
+<script src="js/checklist/map.js?v=10"></script>
+<script src="js/checklist/parser.js?v=10"></script>
+<script src="js/checklist/store.js?v=10"></script>
+<script src="js/checklist/app.js?v=10"></script>
 </body>
 </html>

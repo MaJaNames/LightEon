@@ -118,7 +118,9 @@ function blankState() {
     invHideEnough: false,
     invActivity: '',
     invRarity: [],
-    invLocation: []
+    invLocation: [],
+    mapSelected: [],
+    mapQuery: ''
   };
 }
 
@@ -179,7 +181,7 @@ function loadState() {
           selectedId: data.selectedId || null,
           filter: ['all', 'active', 'done'].includes(data.filter) ? data.filter : 'all',
           query: '',
-          view: ['recipes', 'summary', 'inventory'].includes(data.view) ? data.view : 'recipes',
+          view: ['recipes', 'summary', 'inventory', 'map'].includes(data.view) ? data.view : 'recipes',
           summaryScope: ['all', 'active', 'selected'].includes(data.summaryScope) ? data.summaryScope : 'all',
           summaryHideDone: !!data.summaryHideDone,
           sumQuery: '',
@@ -187,7 +189,17 @@ function loadState() {
           invHideEnough: !!data.invHideEnough,
           invActivity: CK.ATLAS_ACTIVITIES && CK.ATLAS_ACTIVITIES.includes(data.invActivity) ? data.invActivity : '',
           invRarity: normalizeFilterList(data.invRarity, CK.ATLAS_RARITY_ORDER || Object.keys(CK.RARITY || {})),
-          invLocation: normalizeFilterList(data.invLocation, CK.ATLAS_LOCATIONS || [])
+          invLocation: normalizeFilterList(data.invLocation, CK.ATLAS_LOCATIONS || []),
+          mapSelected: (() => {
+            const allowed = new Set((CK.ATLAS || []).map((entry) => entry.key));
+            const seen = new Set();
+            return (Array.isArray(data.mapSelected) ? data.mapSelected : []).filter((key) => {
+              if (typeof key !== 'string' || !allowed.has(key) || seen.has(key)) return false;
+              seen.add(key);
+              return true;
+            });
+          })(),
+          mapQuery: ''
         };
         loaded.recipes.forEach((recipe) => syncRecipeFromInventory(recipe, inventory));
         return loaded;
@@ -216,7 +228,8 @@ function saveState() {
       invHideEnough: state.invHideEnough,
       invActivity: state.invActivity,
       invRarity: state.invRarity,
-      invLocation: state.invLocation
+      invLocation: state.invLocation,
+      mapSelected: state.mapSelected || []
     }));
   } catch (err) {
     console.warn('Не удалось сохранить чек-лист', err);
