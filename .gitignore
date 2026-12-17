@@ -1,0 +1,19 @@
+# Локальные рабочие материалы (не публикуются в GitHub)
+/docs/
+/tools/
+/*.pdf
+
+# Временные и служебные файлы
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+node_modules/
+*.log
+.env
+.env.*
+.DS_Store
+Thumbs.db
+desktop.ini
+.idea/
+.vscode/
