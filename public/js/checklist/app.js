@@ -28,6 +28,8 @@ const modal = $('#modal');
 const toastEl = $('#toast');
 
 let toastTimer = null;
+let dragRecipeId = null;
+let dropTarget = null;
 let invLocOpen = false;
 let catalogTagsOpen = false;
 let catalogComposing = false;
@@ -63,14 +65,37 @@ function matchesQuery(recipe, query) {
 }
 
 function visibleRecipes() {
-  let list = state.recipes.slice().sort((a, b) => (
-    a.num - b.num || a.title.localeCompare(b.title, 'ru') || a.createdAt - b.createdAt
-  ));
+  let list = state.recipes.slice();
   if (state.filter === 'active') list = list.filter((recipe) => !stats(recipe).ready);
   if (state.filter === 'done') list = list.filter((recipe) => stats(recipe).ready);
   const query = state.query.trim().toLowerCase();
   if (query) list = list.filter((recipe) => matchesQuery(recipe, query));
   return list;
+}
+
+function reorderRecipe(dragId, targetId, placeAfter) {
+  if (!dragId || !targetId || dragId === targetId) return false;
+  const from = state.recipes.findIndex((recipe) => recipe.id === dragId);
+  if (from < 0) return false;
+  const recipe = state.recipes[from];
+  const targetBefore = state.recipes.findIndex((item) => item.id === targetId);
+  if (targetBefore < 0) return false;
+  state.recipes.splice(from, 1);
+  const targetIndex = state.recipes.findIndex((item) => item.id === targetId);
+  state.recipes.splice(placeAfter ? targetIndex + 1 : targetIndex, 0, recipe);
+  saveState();
+  renderList();
+  return true;
+}
+
+function moveRecipeByOne(id, direction) {
+  if (direction !== -1 && direction !== 1) return false;
+  const list = visibleRecipes();
+  const index = list.findIndex((recipe) => recipe.id === id);
+  if (index < 0) return false;
+  const neighbor = list[index + direction];
+  if (!neighbor) return false;
+  return reorderRecipe(id, neighbor.id, direction > 0);
 }
 
 function ensureSelection() {
@@ -119,7 +144,7 @@ function renderList() {
     return;
   }
 
-  listEl.innerHTML = list.map((recipe) => {
+  listEl.innerHTML = list.map((recipe, index) => {
     const s = stats(recipe);
     const meta = recipe.type
       ? `<span class="ri-type">${esc(recipe.type)}</span>`
@@ -137,9 +162,11 @@ function renderList() {
       ? '<span class="ri-excluded" title="Исключён из расчётов">⦸</span>'
       : '';
     const active = state.view === 'recipes' && recipe.id === state.selectedId;
-    return `<div class="ri-wrap">
+    const canUp = index > 0;
+    const canDown = index < list.length - 1;
+    return `<div class="ri-wrap" draggable="true" data-order-id="${esc(recipe.id)}">
       <button class="ri${active ? ' active' : ''}${s.ready ? ' ready' : ''}${recipe.excluded ? ' excluded' : ''}" type="button" data-id="${esc(recipe.id)}">
-        <span class="ri-num">${esc(recipe.num)}</span>
+        <span class="ri-drag" aria-hidden="true" title="Перетащить">⋮⋮</span>
         <span class="ri-main">
           <span class="ri-title">${excludedMark}${sumMark}${esc(recipe.title)}</span>
           <span class="ri-meta">${meta}${craftMark}<span>${s.ready ? '· ✓ готов' : `· ${fmt(s.got)} / ${fmt(s.total)}`}</span></span>
@@ -147,7 +174,11 @@ function renderList() {
         </span>
         <span class="ri-pct">${s.pct}%</span>
       </button>
-      <button class="ri-del" type="button" data-del-id="${esc(recipe.id)}" title="Удалить рецепт" aria-label="Удалить рецепт «${esc(recipe.title)}»">✕</button>
+      <div class="ri-tools">
+        <button class="ri-tool" type="button" data-move-id="${esc(recipe.id)}" data-dir="-1" title="Переместить выше" aria-label="Переместить рецепт «${esc(recipe.title)}» выше"${canUp ? '' : ' disabled'}>↑</button>
+        <button class="ri-tool" type="button" data-move-id="${esc(recipe.id)}" data-dir="1" title="Переместить ниже" aria-label="Переместить рецепт «${esc(recipe.title)}» ниже"${canDown ? '' : ' disabled'}>↓</button>
+        <button class="ri-del" type="button" data-del-id="${esc(recipe.id)}" title="Удалить рецепт" aria-label="Удалить рецепт «${esc(recipe.title)}»">✕</button>
+      </div>
     </div>`;
   }).join('');
   listEl.scrollTop = scrollTop;
@@ -228,7 +259,7 @@ function renderDetail() {
   const itemRows = recipe.items.map((item, idx) => rowHTML('item', idx, item, effectiveNeed(recipe, item.need), invAmount(itemKey(item)))).join('');
 
   detail.innerHTML = `<div class="detail-head">
-      <div class="kicker"><span>Рецепт ${esc(recipe.num)}</span>${recipe.type ? `<span class="chip">${esc(recipe.type)}</span>` : ''}</div>
+      <div class="kicker"><span>Рецепт</span>${recipe.type ? `<span class="chip">${esc(recipe.type)}</span>` : ''}</div>
       <div class="title-row">
         <h1>${esc(recipe.title)}</h1>
         ${recipe.rarity ? `<span class="rarity" title="${esc(RARITY[recipe.rarity] || 'Редкость')}">${esc(recipe.rarity)}</span>` : ''}
@@ -275,7 +306,7 @@ function renderDetail() {
     <h2>Ресурсы <span class="count" data-pos>${s.doneRows} / ${s.rows}</span></h2>
     <div class="ing-card">${etherRow}${itemRows || '<div class="no-items">В рецепте нет ингредиентов.</div>'}</div>
     <p class="meta" style="margin-top:14px">Количество ресурсов — общий запас инвентаря: один ввод учитывается во всех рецептах. Отметки сохраняются автоматически. Для резервной копии используйте «Экспорт».</p>`;
-  document.title = `${recipe.num} · ${recipe.title} — Чек-лист`;
+  document.title = `${recipe.title} — Чек-лист`;
 }
 
 function emptyHTML() {
@@ -460,7 +491,7 @@ function summaryRecipes() {
   let list = countedRecipes();
   if (state.summaryScope === 'active') list = list.filter((recipe) => !stats(recipe).ready);
   else if (state.summaryScope === 'selected') list = list.filter((recipe) => recipe.inSummary);
-  return list.sort((a, b) => a.num - b.num || a.title.localeCompare(b.title, 'ru'));
+  return list;
 }
 
 function aggregateResources(recipes) {
@@ -2540,6 +2571,12 @@ searchInput.addEventListener('input', () => {
 });
 
 listEl.addEventListener('click', (event) => {
+  const moveBtn = event.target.closest('[data-move-id]');
+  if (moveBtn) {
+    if (moveBtn.disabled) return;
+    moveRecipeByOne(moveBtn.dataset.moveId, Number(moveBtn.dataset.dir) || 0);
+    return;
+  }
   const delBtn = event.target.closest('[data-del-id]');
   if (delBtn) {
     const recipe = state.recipes.find((item) => item.id === delBtn.dataset.delId);
@@ -2554,6 +2591,59 @@ listEl.addEventListener('click', (event) => {
   }
   selectRecipe(item.dataset.id);
 });
+
+function clearDropMarks() {
+  $$('.ri-wrap.drop-before, .ri-wrap.drop-after', listEl).forEach((el) => {
+    el.classList.remove('drop-before', 'drop-after');
+  });
+}
+
+function clearDragState() {
+  dragRecipeId = null;
+  dropTarget = null;
+  $$('.ri-wrap.dragging', listEl).forEach((el) => el.classList.remove('dragging'));
+  clearDropMarks();
+}
+
+listEl.addEventListener('dragstart', (event) => {
+  const wrap = event.target.closest ? event.target.closest('.ri-wrap') : null;
+  if (!wrap || !wrap.dataset.orderId) return;
+  dragRecipeId = wrap.dataset.orderId;
+  dropTarget = null;
+  wrap.classList.add('dragging');
+  if (event.dataTransfer) {
+    event.dataTransfer.effectAllowed = 'move';
+    try { event.dataTransfer.setData('text/plain', dragRecipeId); } catch (err) { /* ignore */ }
+  }
+});
+
+listEl.addEventListener('dragover', (event) => {
+  if (!dragRecipeId) return;
+  const wrap = event.target.closest ? event.target.closest('.ri-wrap') : null;
+  if (!wrap || !wrap.dataset.orderId || wrap.dataset.orderId === dragRecipeId) {
+    clearDropMarks();
+    dropTarget = null;
+    return;
+  }
+  event.preventDefault();
+  if (event.dataTransfer) event.dataTransfer.dropEffect = 'move';
+  const rect = wrap.getBoundingClientRect();
+  const after = event.clientY > rect.top + rect.height / 2;
+  clearDropMarks();
+  wrap.classList.add(after ? 'drop-after' : 'drop-before');
+  dropTarget = { id: wrap.dataset.orderId, after };
+});
+
+listEl.addEventListener('drop', (event) => {
+  if (!dragRecipeId) return;
+  event.preventDefault();
+  const dragId = dragRecipeId;
+  const target = dropTarget;
+  clearDragState();
+  if (target) reorderRecipe(dragId, target.id, target.after);
+});
+
+listEl.addEventListener('dragend', clearDragState);
 
 detail.addEventListener('click', (event) => {
   const mapLocEl = event.target.closest('[data-map-loc]');
