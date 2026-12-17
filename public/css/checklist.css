@@ -87,13 +87,32 @@ a { color: var(--accent-ink); }
 .chip-btn span { font-size: 10px; opacity: .8; }
 .chip-btn:hover { border-color: var(--accent); color: var(--accent-ink); }
 .chip-btn.active { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-ink); font-weight: 600; }
+.delete-mode {
+  display: flex; align-items: center; gap: 8px;
+  margin: 0 14px 8px; padding: 8px 10px;
+  border: 1px solid var(--line); border-radius: 9px;
+  background: var(--panel); color: var(--muted);
+  font-size: 12px; line-height: 1.2; cursor: pointer; user-select: none;
+  transition: border-color .15s, background .15s, color .15s;
+}
+.delete-mode input {
+  width: 17px; height: 17px; margin: 0; flex: none;
+  accent-color: var(--danger); cursor: pointer;
+}
+.delete-mode:hover { border-color: var(--danger); }
+.delete-mode.on {
+  border-color: var(--danger); background: var(--danger-soft);
+  color: var(--danger); font-weight: 600;
+}
+.delete-mode-hint { display: none; margin-left: auto; font-size: 12px; font-weight: 500; opacity: .85; }
+.delete-mode.on .delete-mode-hint { display: inline; }
 .list-summary {
   display: flex; justify-content: space-between; padding: 2px 18px 7px;
   font-size: 10.5px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted);
 }
 .recipe-list { flex: 1; overflow: auto; padding: 2px 10px 16px; scrollbar-width: thin; }
 .ri-wrap {
-  display: grid; grid-template-columns: minmax(0, 1fr) 24px; align-items: center;
+  display: grid; grid-template-columns: minmax(0, 1fr) 26px; align-items: center;
   margin-bottom: 2px; border-radius: 10px;
 }
 .ri-wrap.dragging { opacity: .45; }
@@ -112,19 +131,22 @@ a { color: var(--accent-ink); }
 }
 .ri-wrap:hover .ri-drag, .ri-wrap:focus-within .ri-drag { opacity: .9; }
 .ri-tools { display: flex; flex-direction: column; align-items: center; gap: 2px; padding-right: 2px; }
-.ri-tool, .ri-del {
-  width: 22px; height: 22px; display: grid; place-items: center;
+.ri-tool {
+  width: 24px; height: 24px; display: grid; place-items: center;
   border: 0; border-radius: 6px; background: transparent; color: var(--muted);
-  font-size: 11px; line-height: 1; cursor: pointer; opacity: .65;
+  font-size: 12px; line-height: 1; cursor: pointer; opacity: .65;
   transition: opacity .15s, background .15s, color .15s;
 }
-.ri-wrap:hover .ri-tool, .ri-wrap:hover .ri-del,
-.ri-wrap:focus-within .ri-tool, .ri-wrap:focus-within .ri-del { opacity: 1; }
+.ri-wrap:hover .ri-tool, .ri-wrap:focus-within .ri-tool { opacity: 1; }
 .ri-tool:hover, .ri-tool:focus-visible { background: var(--accent-soft); color: var(--accent-ink); outline: none; }
-.ri-tool:focus-visible, .ri-del:focus-visible { box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 35%, transparent); }
+.ri-tool:focus-visible { box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 35%, transparent); }
 .ri-tool:disabled { opacity: .25; cursor: default; }
-.ri-del:hover, .ri-del:focus-visible { background: var(--danger-soft); color: var(--danger); outline: none; }
-.ri-del:focus-visible { box-shadow: 0 0 0 2px color-mix(in srgb, var(--danger) 35%, transparent); }
+.recipe-list.delete-mode .ri-tools { display: none; }
+.recipe-list.delete-mode .ri-wrap { grid-template-columns: minmax(0, 1fr); }
+.recipe-list.delete-mode .ri { grid-template-columns: minmax(0, 1fr) auto; padding-right: 10px; }
+.recipe-list.delete-mode .ri-drag { display: none; }
+.recipe-list.delete-mode .ri:hover { background: var(--danger-soft); }
+.recipe-list.delete-mode .ri:hover .ri-title { color: var(--danger); }
 .ri.active { background: var(--panel); border-color: var(--line); box-shadow: 0 2px 8px rgba(40, 32, 22, .05); }
 .ri-main { display: block; min-width: 0; }
 .ri-title {
@@ -598,8 +620,16 @@ h2 .count {
 .catalog-items { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 8px; }
 .catalog-item {
   display: inline-flex; align-items: center; gap: 4px; max-width: 100%;
-  padding: 2px 7px; border: 1px solid var(--line); border-radius: 6px;
-  background: var(--bg-elev); color: var(--ink); font-size: 11px; line-height: 1.45;
+  padding: 3px 8px; border: 1px solid var(--line); border-radius: 6px;
+  background: var(--bg-elev); color: var(--ink);
+  font: inherit; font-size: 11px; line-height: 1.45; text-align: left;
+}
+button.catalog-item { cursor: pointer; transition: border-color .15s, background .15s, color .15s; }
+button.catalog-item:hover { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-ink); }
+button.catalog-item:hover .catalog-item-need { color: var(--accent-ink); }
+button.catalog-item:focus-visible {
+  outline: none; border-color: var(--accent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 35%, transparent);
 }
 .catalog-item-cat { display: inline-flex; width: 16px; height: 16px; flex: none; color: var(--cat, var(--muted)); }
 .catalog-item-cat svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
@@ -956,6 +986,17 @@ label.field input:focus, label.field select:focus, .edit-row input:focus, .edit-
   .view-bar { padding: 14px 18px 0; }
   .detail { padding: 24px 18px 70px; }
   h1 { font-size: 26px; }
+  .delete-mode { min-height: 44px; padding: 10px 12px; font-size: 13px; }
+  .delete-mode input { width: 20px; height: 20px; }
+  .ri { grid-template-columns: minmax(0, 1fr) auto; padding: 10px 6px 10px 10px; }
+  .ri-drag { display: none; }
+  .ri-wrap { grid-template-columns: minmax(0, 1fr) 48px; }
+  .ri-tools { gap: 4px; padding-right: 4px; }
+  .ri-tool {
+    width: 40px; height: 40px; border: 1px solid var(--line); border-radius: 9px;
+    background: var(--panel); color: var(--accent-ink); font-size: 17px; opacity: 1;
+  }
+  .ri-tool:disabled { opacity: .35; }
   .map-layout { grid-template-columns: 1fr; }
   .map-side { position: static; max-height: none; }
   .map-picker-list { max-height: 360px; }
@@ -992,6 +1033,7 @@ label.field input:focus, label.field select:focus, .edit-row input:focus, .edit-
   .inv-recipe-title { max-width: 140px; }
   .catalog-head .sum-controls .btn { flex: 1 1 100%; justify-content: center; }
   .catalog-add { flex: 1 1 100%; justify-content: center; }
+  .catalog-item { padding: 5px 9px; font-size: 12px; }
   .sum-nums b { font-size: 12.5px; }
   .sum-parts { padding-left: 12px; }
   .sum-controls { gap: 8px; }

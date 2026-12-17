@@ -30,6 +30,7 @@ const toastEl = $('#toast');
 let toastTimer = null;
 let dragRecipeId = null;
 let dropTarget = null;
+let deleteMode = false;
 let invLocOpen = false;
 let catalogTagsOpen = false;
 let catalogComposing = false;
@@ -127,6 +128,11 @@ function renderList() {
   const done = counted.filter((recipe) => stats(recipe).ready).length;
   const deletedCountEl = $('#deletedCount');
   if (deletedCountEl) deletedCountEl.textContent = todayDeleted().length;
+  const deleteToggle = $('#deleteMode');
+  if (deleteToggle) deleteToggle.checked = deleteMode;
+  const deleteLabel = $('#deleteModeLabel');
+  if (deleteLabel) deleteLabel.classList.toggle('on', deleteMode);
+  listEl.classList.toggle('delete-mode', deleteMode);
   $('#fAllCount').textContent = all;
   $('#fActiveCount').textContent = counted.length - done;
   $('#fDoneCount').textContent = done;
@@ -164,8 +170,8 @@ function renderList() {
     const active = state.view === 'recipes' && recipe.id === state.selectedId;
     const canUp = index > 0;
     const canDown = index < list.length - 1;
-    return `<div class="ri-wrap" draggable="true" data-order-id="${esc(recipe.id)}">
-      <button class="ri${active ? ' active' : ''}${s.ready ? ' ready' : ''}${recipe.excluded ? ' excluded' : ''}" type="button" data-id="${esc(recipe.id)}">
+    return `<div class="ri-wrap"${deleteMode ? '' : ' draggable="true"'} data-order-id="${esc(recipe.id)}">
+      <button class="ri${active ? ' active' : ''}${s.ready ? ' ready' : ''}${recipe.excluded ? ' excluded' : ''}" type="button" data-id="${esc(recipe.id)}"${deleteMode ? ' title="Нажмите, чтобы удалить рецепт"' : ''}>
         <span class="ri-drag" aria-hidden="true" title="Перетащить">⋮⋮</span>
         <span class="ri-main">
           <span class="ri-title">${excludedMark}${sumMark}${esc(recipe.title)}</span>
@@ -177,7 +183,6 @@ function renderList() {
       <div class="ri-tools">
         <button class="ri-tool" type="button" data-move-id="${esc(recipe.id)}" data-dir="-1" title="Переместить выше" aria-label="Переместить рецепт «${esc(recipe.title)}» выше"${canUp ? '' : ' disabled'}>↑</button>
         <button class="ri-tool" type="button" data-move-id="${esc(recipe.id)}" data-dir="1" title="Переместить ниже" aria-label="Переместить рецепт «${esc(recipe.title)}» ниже"${canDown ? '' : ' disabled'}>↓</button>
-        <button class="ri-del" type="button" data-del-id="${esc(recipe.id)}" title="Удалить рецепт" aria-label="Удалить рецепт «${esc(recipe.title)}»">✕</button>
       </div>
     </div>`;
   }).join('');
@@ -1184,17 +1189,74 @@ function catalogMetaText(found, total, shown) {
   return base;
 }
 
+function catalogItemRelatedCount(item) {
+  const parts = splitName(item.name);
+  const baseLower = (parts.base || item.name || '').trim().toLowerCase();
+  if (!baseLower) return 0;
+  return catalogState.recipes.filter((recipe) => recipe.items.some((other) => {
+    const otherParts = splitName(other.name);
+    return (otherParts.base || other.name || '').trim().toLowerCase() === baseLower;
+  })).length;
+}
+
+function openCatalogItem(recipeKey, itemIndex) {
+  const recipe = catalogState.byKey.get(recipeKey || '');
+  if (!recipe) return;
+  const item = recipe.items[Number(itemIndex)];
+  if (!item) return;
+
+  const cat = CATS[item.cat] ? item.cat : 'Other';
+  const parts = splitName(item.name);
+  const baseName = (parts.base || item.name || 'Ресурс').trim();
+  const atlasEntry = CK.atlasEntryForItem ? CK.atlasEntryForItem(item) : null;
+  const rarity = atlasEntry ? atlasEntry.rarity : itemRarity(item);
+  const info = catInfo(atlasEntry && CATS[atlasEntry.cat] ? atlasEntry.cat : cat);
+  const have = invAmount(itemKey(item));
+  const related = catalogItemRelatedCount(item);
+  const mapButton = atlasEntry && CK.mapEntrySelectable && CK.mapEntrySelectable(atlasEntry)
+    ? `<button class="btn ghost" type="button" data-map-pick="${esc(atlasEntry.key)}">Показать на карте</button>`
+    : '';
+  const atlasRows = atlasEntry
+    ? `<div class="where-row"><span>Занятие</span><span>${esc(atlasEntry.activity)}</span></div>
+       <div class="where-row"><span>Места добычи</span><span>${atlasEntry.allLocations ? 'Все локации' : (atlasEntry.locations.length ? atlasEntry.locations.join(', ') : 'нет данных')}</span></div>
+       ${atlasEntry.chance ? `<div class="where-row"><span>Шанс</span><span>${esc(atlasEntry.chance)}</span></div>` : ''}
+       ${atlasEntry.upto ? `<div class="where-row"><span>До</span><span>${esc(atlasEntry.upto)}</span></div>` : ''}
+       ${atlasEntry.stock ? `<div class="where-row"><span>Запас</span><span>${esc(atlasEntry.stock)}</span></div>` : ''}`
+    : '<div class="where-meta">Для этого ресурса нет данных из справочника.</div>';
+  const bodyHTML = `<div class="where-body">
+      <div class="where-row"><span>Категория</span><span>${esc(info.label)}</span></div>
+      <div class="where-row"><span>Редкость</span><span>${rarity ? `${rarityBadgeHTML(rarity)} ${esc(rarityLabel(rarity) || '')}` : '—'}</span></div>
+      ${atlasRows}
+      <div class="where-row"><span>В инвентаре</span><span><b>${fmt(have)}</b> шт.</span></div>
+      <div class="where-row"><span>Нужно в рецепте</span><span>×${fmt(item.need)}${parts.note ? ` · ${esc(parts.note)}` : ''}</span></div>
+      <div class="where-row"><span>Рецептов в каталоге</span><span>${fmt(related)}</span></div>
+    </div>`;
+  openModal(`<div class="modal-card">
+    <div class="modal-head">
+      <h2>${esc(baseName)}</h2>
+      <button class="icon-btn" type="button" data-close aria-label="Закрыть">✕</button>
+    </div>
+    <div class="modal-body">${bodyHTML}</div>
+    <div class="modal-foot">
+      ${mapButton}
+      <button class="btn ghost" type="button" data-catalog-item-recipes="${esc(baseName)}"${related ? '' : ' disabled'}>Рецепты с этим ресурсом</button>
+      <span class="spacer"></span>
+      <button class="btn ghost" type="button" data-close>Закрыть</button>
+    </div>
+  </div>`);
+}
+
 function catalogRecipeCardHTML(recipe, existingKeys) {
   const inChecklist = existingKeys.has(checklistRecipeKey(recipe));
-  const items = recipe.items.map((item) => {
+  const items = recipe.items.map((item, idx) => {
     const info = catInfo(item.cat);
     const rarity = itemRarity(item);
-    return `<span class="catalog-item" title="${esc(info.label)}">
+    return `<button class="catalog-item" type="button" data-catalog-item="${esc(recipe.key)}" data-item-idx="${idx}" title="${esc(info.label)} — нажмите, чтобы узнать подробнее">
       <span class="catalog-item-cat" style="--cat:${info.color}">${catIcon(item.cat)}</span>
       <span class="catalog-item-name">${esc(item.name)}</span>
       ${rarity ? rarityBadgeHTML(rarity) : ''}
       <b class="catalog-item-need">×${fmt(item.need)}</b>
-    </span>`;
+    </button>`;
   }).join('');
   const ether = recipe.ether > 0
     ? `<span class="catalog-item"><span class="catalog-item-name">Эфир</span><b class="catalog-item-need">×${fmt(recipe.ether)}</b></span>`
@@ -2123,6 +2185,25 @@ modal.addEventListener('click', (event) => {
     openMapLocations();
     return;
   }
+  const catalogItemRecipes = event.target.closest('[data-catalog-item-recipes]');
+  if (catalogItemRecipes) {
+    const resourceName = catalogItemRecipes.dataset.catalogItemRecipes || '';
+    if (!resourceName) return;
+    state.catalogQuery = resourceName;
+    state.catalogRarity = [];
+    state.catalogTags = [];
+    catalogTagsOpen = false;
+    catalogLimit = CATALOG_PAGE;
+    saveState();
+    modal.close();
+    if (state.view !== 'catalog') setView('catalog');
+    else {
+      renderCatalog();
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+    toast(`Рецепты с ресурсом «${resourceName}»`);
+    return;
+  }
   const mapPick = event.target.closest('[data-map-pick]');
   if (mapPick) {
     const key = mapPick.dataset.mapPick || '';
@@ -2562,6 +2643,16 @@ $$('.chip-btn').forEach((button) => {
   });
 });
 
+const deleteModeInput = $('#deleteMode');
+if (deleteModeInput) {
+  deleteModeInput.addEventListener('change', () => {
+    deleteMode = deleteModeInput.checked;
+    clearDragState();
+    renderList();
+    if (deleteMode) toast('Режим удаления: нажмите на рецепт, чтобы удалить');
+  });
+}
+
 searchInput.addEventListener('input', () => {
   state.query = searchInput.value;
   const changed = selectFirstVisible();
@@ -2577,14 +2668,13 @@ listEl.addEventListener('click', (event) => {
     moveRecipeByOne(moveBtn.dataset.moveId, Number(moveBtn.dataset.dir) || 0);
     return;
   }
-  const delBtn = event.target.closest('[data-del-id]');
-  if (delBtn) {
-    const recipe = state.recipes.find((item) => item.id === delBtn.dataset.delId);
+  const item = event.target.closest('.ri');
+  if (!item) return;
+  if (deleteMode) {
+    const recipe = state.recipes.find((entry) => entry.id === item.dataset.id);
     if (recipe) deleteRecipe(recipe);
     return;
   }
-  const item = event.target.closest('.ri');
-  if (!item) return;
   if (state.view === 'recipes' && item.dataset.id === state.selectedId) {
     closeSidebar();
     return;
@@ -2606,6 +2696,10 @@ function clearDragState() {
 }
 
 listEl.addEventListener('dragstart', (event) => {
+  if (deleteMode) {
+    event.preventDefault();
+    return;
+  }
   const wrap = event.target.closest ? event.target.closest('.ri-wrap') : null;
   if (!wrap || !wrap.dataset.orderId) return;
   dragRecipeId = wrap.dataset.orderId;
@@ -2712,6 +2806,12 @@ detail.addEventListener('click', (event) => {
     }
     invLocOpen = true;
     renderInventory();
+    return;
+  }
+
+  const catalogItemEl = event.target.closest('[data-catalog-item]');
+  if (catalogItemEl) {
+    openCatalogItem(catalogItemEl.dataset.catalogItem, Number(catalogItemEl.dataset.itemIdx));
     return;
   }
 

@@ -6,9 +6,9 @@
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="#f4f1ea">
 <title>Чек-лист рецептов — Эон Света</title>
-<link rel="stylesheet" href="css/theme.css?v=16">
-<link rel="stylesheet" href="css/checklist.css?v=16">
-<script src="js/core/theme.js?v=16"></script>
+<link rel="stylesheet" href="css/theme.css?v=17">
+<link rel="stylesheet" href="css/checklist.css?v=17">
+<script src="js/core/theme.js?v=17"></script>
 </head>
 <body>
 <div class="app">
@@ -34,6 +34,12 @@
       <button class="chip-btn" type="button" data-filter="active">В работе <span id="fActiveCount">0</span></button>
       <button class="chip-btn" type="button" data-filter="done">Готово <span id="fDoneCount">0</span></button>
     </div>
+
+    <label class="delete-mode" id="deleteModeLabel">
+      <input type="checkbox" id="deleteMode">
+      <span>Удаление</span>
+      <span class="delete-mode-hint">нажмите на рецепт</span>
+    </label>
 
     <div class="list-summary"><span>Рецепты</span><span id="listSummary">0 готово</span></div>
     <div class="recipe-list" id="recipeList"></div>
@@ -74,15 +80,15 @@
 <input type="file" id="importFile" accept=".json,application/json" hidden>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-<script src="js/core/util.js?v=16"></script>
-<script src="data/site-data.js?v=16"></script>
-<script src="js/checklist/config.js?v=16"></script>
-<script src="js/checklist/utils.js?v=16"></script>
-<script src="js/checklist/atlas.js?v=16"></script>
-<script src="js/checklist/map.js?v=16"></script>
-<script src="js/checklist/parser.js?v=16"></script>
-<script src="js/checklist/store.js?v=16"></script>
-<script src="js/checklist/catalog.js?v=16"></script>
-<script src="js/checklist/app.js?v=16"></script>
+<script src="js/core/util.js?v=17"></script>
+<script src="data/site-data.js?v=17"></script>
+<script src="js/checklist/config.js?v=17"></script>
+<script src="js/checklist/utils.js?v=17"></script>
+<script src="js/checklist/atlas.js?v=17"></script>
+<script src="js/checklist/map.js?v=17"></script>
+<script src="js/checklist/parser.js?v=17"></script>
+<script src="js/checklist/store.js?v=17"></script>
+<script src="js/checklist/catalog.js?v=17"></script>
+<script src="js/checklist/app.js?v=17"></script>
 </body>
 </html>
