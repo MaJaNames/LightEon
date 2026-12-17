@@ -1179,7 +1179,7 @@ function catalogRecipeCardHTML(recipe, existingKeys) {
       ${recipe.rarity ? rarityBadgeHTML(recipe.rarity) : ''}
       ${addBtn}
     </div>
-    <div class="catalog-items">${items}${ether || '<span class="catalog-item catalog-item-empty">Без ингредиентов</span>'}</div>
+    <div class="catalog-items">${items || ether ? `${items}${ether}` : '<span class="catalog-item catalog-item-empty">Без ингредиентов</span>'}</div>
   </article>`;
 }
 
