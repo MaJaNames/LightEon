@@ -150,7 +150,7 @@ function rowHTML(kind, idx, item, need, have) {
   const baseTitle = need !== item.need ? ` title="Базово: ${fmt(item.need)}"` : '';
   return `<div class="row${done ? ' done' : ''}" data-kind="${kind}" data-idx="${idx}" data-key="${esc(itemKey(item))}">
     <span class="cat-icon" style="--cat:${info.color}" title="${esc(info.label)}">${catIcon(cat)}</span>
-    <div class="row-main">
+    <div class="row-main" data-act="where">
       <div class="row-name">${esc(parts.base)}${parts.note ? `<span class="soft">${esc(parts.note)}</span>` : ''}${rarity ? rarityBadgeHTML(rarity) : ''}</div>
       <div class="row-sub"><span>${esc(info.label)}</span><span>${fmt(have)} / ${fmt(need)}</span></div>
       <div class="row-bar"><i style="width:${pct(have, need)}%"></i></div>
@@ -163,6 +163,36 @@ function rowHTML(kind, idx, item, need, have) {
       <button class="mini all${done ? ' on' : ''}" type="button" data-act="allrow" title="Отметить всё или снять отметку" aria-label="Отметить всё">✓</button>
     </div>
   </div>`;
+}
+
+function openWhereToGet(key) {
+  let entry = null;
+  if (key && CK.ATLAS) {
+    entry = CK.ATLAS.find((item) => item.key === key) || null;
+  }
+  const bodyHTML = entry
+    ? `<div class="where-body">
+        <div class="where-title">${esc(entry.name)}</div>
+        <div class="where-row"><span>Категория</span><span>${esc(catInfo(entry.cat).label)}</span></div>
+        <div class="where-row"><span>Занятие</span><span>${esc(entry.activity)}</span></div>
+        <div class="where-row"><span>Редкость</span><span>${esc(entry.rarityWord)}</span></div>
+        <div class="where-row"><span>Места добычи</span><span>${entry.allLocations ? 'Все локации' : (entry.locations.length ? entry.locations.join(', ') : 'нет данных')}</span></div>
+        ${entry.chance ? `<div class="where-row"><span>Шанс</span><span>${esc(entry.chance)}</span></div>` : ''}
+        ${entry.upto ? `<div class="where-row"><span>До</span><span>${esc(entry.upto)}</span></div>` : ''}
+        ${entry.stock ? `<div class="where-row"><span>Запас</span><span>${esc(entry.stock)}</span></div>` : ''}
+      </div>`
+    : `<div class="where-body"><div class="where-meta">Для этого ресурса нет данных из атласа.</div></div>`;
+  openModal(`<div class="modal-card">
+    <div class="modal-head">
+      <h2>Где взять: ${esc(entry ? entry.name : 'ресурс')}</h2>
+      <button class="icon-btn" type="button" data-close aria-label="Закрыть">✕</button>
+    </div>
+    <div class="modal-body">${bodyHTML}</div>
+    <div class="modal-foot">
+      <span class="spacer"></span>
+      <button class="btn ghost" type="button" data-close>Закрыть</button>
+    </div>
+  </div>`);
 }
 
 function renderDetail() {
@@ -481,7 +511,7 @@ function summaryEntryHTML(entry) {
     <div class="sum-row">
       <button class="sum-exp" type="button" data-act="sumexp" data-key="${esc(entry.key)}" aria-expanded="${expanded ? 'true' : 'false'}" aria-label="Показать разбивку по рецептам">
         <span class="cat-icon" style="--cat:${info.color}">${catIcon(entry.cat)}</span>
-        <span class="sum-main">
+        <span class="sum-main" data-act="where">
           <span class="sum-name">${esc(parts.base)}${parts.note ? `<span class="soft">${esc(parts.note)}</span>` : ''}${entry.rarity ? rarityBadgeHTML(entry.rarity) : ''}${recipesLabel}</span>
           <span class="sum-sub">${esc(sub)}</span>
           <span class="sum-bar"><i style="width:${pct(entry.got, entry.need)}%"></i></span>
@@ -1482,8 +1512,10 @@ function exportData() {
   const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
+  const now = new Date();
+  const pad = (value) => String(value).padStart(2, '0');
   link.href = url;
-  link.download = `eon-recipes-${new Date().toISOString().slice(0, 10)}.json`;
+  link.download = `eon-recipes-${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}-${pad(now.getHours())}-${pad(now.getMinutes())}-${pad(now.getSeconds())}.json`;
   document.body.appendChild(link);
   link.click();
   link.remove();
@@ -1655,6 +1687,13 @@ listEl.addEventListener('click', (event) => {
 });
 
 detail.addEventListener('click', (event) => {
+  const whereEl = event.target.closest('[data-act="where"]');
+  if (whereEl) {
+    const row = whereEl.closest('[data-key]');
+    if (row && row.dataset.key) openWhereToGet(row.dataset.key);
+    return;
+  }
+
   const recipeLink = event.target.closest('[data-recipe]');
   if (recipeLink) {
     const target = state.recipes.find((item) => item.id === recipeLink.dataset.recipe);

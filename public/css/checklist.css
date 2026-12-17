@@ -613,6 +613,12 @@ dialog.modal::backdrop { background: rgba(20, 17, 12, .5); backdrop-filter: blur
 .modal-foot .spacer { flex: 1; }
 .hint { margin: 0 0 10px; color: var(--muted); font-size: 12.5px; line-height: 1.5; }
 .hint code { padding: 1px 4px; border-radius: 4px; background: var(--code-bg); color: var(--accent-ink); font-size: 11.5px; }
+.where-body { display: grid; gap: 7px; }
+.where-title { font: 700 19px/1.3 Georgia, "Times New Roman", serif; }
+.where-row { display: flex; gap: 10px; font-size: 12.5px; line-height: 1.45; }
+.where-row span:first-child { flex: none; min-width: 96px; color: var(--muted); }
+.where-row span:last-child { min-width: 0; overflow-wrap: anywhere; }
+.where-meta { color: var(--muted); font-size: 12.5px; }
 .paste-area {
   width: 100%; min-height: 200px; resize: vertical; outline: none;
   padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px;
