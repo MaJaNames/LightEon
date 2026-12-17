@@ -15,7 +15,8 @@ const {
   state, invAmount, setInvAmount, buildInventory, syncRecipeFromInventory,
   syncAllFromInventory, blankState, normalizeRecipe, loadState, saveState,
   toggleFilterList, recipeTitleKey, findRecipeMatch, todayDeleted,
-  stats, mergeParsed, normalizeIncoming, mergeImported, parseRecipes, recipeToText
+  stats, mergeParsed, normalizeIncoming, mergeImported, parseRecipes, recipeToText,
+  catalogState, loadCatalog, catalogToIncoming
 } = CK;
 
 const detail = $('#detail');
@@ -28,7 +29,17 @@ const toastEl = $('#toast');
 
 let toastTimer = null;
 let invLocOpen = false;
+let catalogTagsOpen = false;
+let catalogComposing = false;
+let catalogLimit = 60;
+const CATALOG_PAGE = 60;
 let mapComposing = false;
+let mapZoom = 1;
+let mapPinch = null;
+const MAP_ZOOM_MIN = 1;
+const MAP_ZOOM_MAX = 3.2;
+const MAP_ZOOM_STEP = 1.5;
+const MAP_ZOOM_LOW = 1.35;
 
 function toast(message) {
   toastEl.textContent = message;
@@ -388,7 +399,7 @@ function selectRecipe(id) {
 
 function syncHash() {
   try {
-    if (state.view === 'summary' || state.view === 'inventory' || state.view === 'map') {
+    if (state.view === 'summary' || state.view === 'inventory' || state.view === 'map' || state.view === 'catalog') {
       history.replaceState(null, '', `#${state.view}`);
       return;
     }
@@ -411,11 +422,12 @@ function renderCurrent() {
   if (state.view === 'summary') renderSummary();
   else if (state.view === 'inventory') renderInventory();
   else if (state.view === 'map') renderMap();
+  else if (state.view === 'catalog') renderCatalog();
   else renderDetail();
 }
 
 function setView(view) {
-  state.view = ['recipes', 'summary', 'inventory', 'map'].includes(view) ? view : 'recipes';
+  state.view = ['recipes', 'catalog', 'summary', 'inventory', 'map'].includes(view) ? view : 'recipes';
   saveState();
   updateViewUI();
   renderList();
@@ -1091,6 +1103,275 @@ function refreshInventory() {
   }
 }
 
+/* ---------- Каталог рецептов ---------- */
+function catalogRarityOrder() {
+  return CK.ATLAS_RARITY_ORDER || Object.keys(RARITY);
+}
+
+function checklistRecipeKey(recipe) {
+  return `${Math.max(0, Math.floor(Number(recipe && recipe.num) || 0))}|${recipeTitleKey(recipe && recipe.title)}`;
+}
+
+function sortCatalogRecipes(list) {
+  const order = catalogRarityOrder();
+  return list.slice().sort((a, b) => {
+    const ra = order.indexOf(a.rarity);
+    const rb = order.indexOf(b.rarity);
+    return (ra === -1 ? 99 : ra) - (rb === -1 ? 99 : rb)
+      || a.num - b.num
+      || a.title.localeCompare(b.title, 'ru');
+  });
+}
+
+function catalogMatchesQuery(recipe, query) {
+  const haystack = [
+    'рецепт', recipe.num, recipe.title, recipe.type,
+    recipe.type ? `[${recipe.type}]` : '',
+    recipe.rarity, RARITY[recipe.rarity] || '',
+    ...recipe.items.map((item) => item.name),
+    ...recipe.items.map((item) => catInfo(item.cat).label),
+    ...recipe.items.map((item) => rarityLabel(itemRarity(item)))
+  ].join(' ').toLowerCase();
+  return haystack.includes(query);
+}
+
+function filteredCatalogRecipes() {
+  const query = state.catalogQuery.trim().toLowerCase();
+  const rarities = state.catalogRarity || [];
+  const tags = state.catalogTags || [];
+  return sortCatalogRecipes(catalogState.recipes.filter((recipe) => {
+    if (rarities.length && !rarities.includes(recipe.rarity)) return false;
+    if (tags.length && !tags.includes(recipe.type)) return false;
+    if (query && !catalogMatchesQuery(recipe, query)) return false;
+    return true;
+  }));
+}
+
+function catalogMetaText(found, total, shown) {
+  const base = `${fmt(found)} ${plural(found, 'рецепт', 'рецепта', 'рецептов')}${found !== total ? ` из ${fmt(total)}` : ''}`;
+  if (shown < found) return `${base} · показано ${fmt(shown)}`;
+  return base;
+}
+
+function catalogRecipeCardHTML(recipe, existingKeys) {
+  const inChecklist = existingKeys.has(checklistRecipeKey(recipe));
+  const items = recipe.items.map((item) => {
+    const info = catInfo(item.cat);
+    const rarity = itemRarity(item);
+    return `<span class="catalog-item" title="${esc(info.label)}">
+      <span class="catalog-item-cat" style="--cat:${info.color}">${catIcon(item.cat)}</span>
+      <span class="catalog-item-name">${esc(item.name)}</span>
+      ${rarity ? rarityBadgeHTML(rarity) : ''}
+      <b class="catalog-item-need">×${fmt(item.need)}</b>
+    </span>`;
+  }).join('');
+  const ether = recipe.ether > 0
+    ? `<span class="catalog-item"><span class="catalog-item-name">Эфир</span><b class="catalog-item-need">×${fmt(recipe.ether)}</b></span>`
+    : '';
+  const addBtn = inChecklist
+    ? '<button class="btn ghost small catalog-add" type="button" disabled>✓ В чек-листе</button>'
+    : `<button class="btn primary small catalog-add" type="button" data-act="catalogadd" data-catalog-add="${esc(recipe.key)}" data-catalog-focus="add-${esc(recipe.key)}">＋ В чек-лист</button>`;
+  return `<article class="catalog-card${inChecklist ? ' added' : ''}" data-catalog-key="${esc(recipe.key)}">
+    <div class="catalog-top">
+      <span class="catalog-num">№${esc(recipe.num)}</span>
+      ${recipe.type ? `<span class="catalog-tag">[${esc(recipe.type)}]</span>` : ''}
+      <span class="catalog-title">${esc(recipe.title)}</span>
+      ${recipe.rarity ? rarityBadgeHTML(recipe.rarity) : ''}
+      ${addBtn}
+    </div>
+    <div class="catalog-items">${items}${ether || '<span class="catalog-item catalog-item-empty">Без ингредиентов</span>'}</div>
+  </article>`;
+}
+
+function catalogGroupHTML(rarity, recipes, existingKeys) {
+  const label = RARITY[rarity] || '';
+  const color = (CK.RARITY_COLORS || {})[rarity] || 'var(--muted)';
+  return `<section class="sum-group catalog-group">
+    <h2 class="sum-group-head">
+      <span class="rarity" style="--rar:${esc(color)}" title="${esc(label || 'Редкость')}">${esc(rarity)}</span>
+      ${esc(label)}
+      <span class="count">${recipes.length}</span>
+    </h2>
+    <div class="sum-card catalog-list">${recipes.map((recipe) => catalogRecipeCardHTML(recipe, existingKeys)).join('')}</div>
+  </section>`;
+}
+
+function ensureCatalogLoaded() {
+  if (catalogState.loaded || catalogState.loading || catalogState.error) return;
+  loadCatalog().then(() => {
+    const allowed = catalogState.tags || [];
+    const cleaned = (state.catalogTags || []).filter((tag) => allowed.includes(tag));
+    if (cleaned.length !== (state.catalogTags || []).length) {
+      state.catalogTags = cleaned;
+      saveState();
+    }
+    if (state.view === 'catalog') renderCatalog();
+  }).catch(() => {
+    if (state.view === 'catalog') renderCatalog();
+  });
+}
+
+function addCatalogToChecklist(recipes) {
+  let added = 0;
+  recipes.forEach((recipe) => {
+    if (!recipe || findRecipeMatch(recipe)) return;
+    const incoming = normalizeIncoming(catalogToIncoming(recipe));
+    if (!incoming) return;
+    mergeImported(incoming);
+    added += 1;
+  });
+  if (added) {
+    syncAllFromInventory();
+    saveState();
+    renderList();
+    renderCatalog();
+  }
+  return added;
+}
+
+function renderCatalog() {
+  const active = document.activeElement;
+  const activeInside = !!(active && detail.contains(active));
+  const activeId = activeInside && active.id ? active.id : '';
+  const focusKey = activeInside && active.dataset ? (active.dataset.catalogFocus || '') : '';
+  const keepFocus = activeId === 'catalogSearch';
+  const caret = keepFocus ? active.selectionStart : null;
+  const prevPanelList = detail.querySelector('[data-catalog-tag-wrap] .inv-multi-list');
+  const panelScroll = prevPanelList ? prevPanelList.scrollTop : 0;
+
+  detail.dataset.recipeId = '';
+  document.title = 'Каталог рецептов — Чек-лист';
+  ensureCatalogLoaded();
+
+  if (!catalogState.loaded) {
+    const loading = catalogState.loading || !catalogState.error;
+    const body = loading
+      ? summaryEmptyHTML('Загрузка каталога…', 'Читаем файлы рецептов по редкостям.', '')
+      : summaryEmptyHTML(
+        'Не удалось загрузить каталог',
+        `Файлы data/recipes/*.json не загрузились (${esc(catalogState.error)}). Откройте сайт через http-сервер: при открытии файла напрямую браузер блокирует загрузку JSON.`,
+        '<button class="btn ghost" type="button" data-act="catalogreload">Повторить</button>'
+      );
+    detail.innerHTML = `<div class="detail-head catalog-head">
+        <div class="kicker"><span>Каталог рецептов</span></div>
+        <div class="title-row"><h1>Все рецепты</h1></div>
+        <div class="meta">${loading ? 'Загрузка…' : 'Каталог недоступен'}</div>
+      </div>${body}`;
+    return;
+  }
+
+  const all = catalogState.recipes;
+  const allTags = catalogState.tags || [];
+  const activeRarities = state.catalogRarity || [];
+  const activeTags = (state.catalogTags || []).filter((tag) => allTags.includes(tag));
+  const found = filteredCatalogRecipes();
+  const visible = found.slice(0, catalogLimit);
+  const groups = [];
+  visible.forEach((recipe) => {
+    const last = groups[groups.length - 1];
+    if (last && last.rarity === recipe.rarity) last.recipes.push(recipe);
+    else groups.push({ rarity: recipe.rarity, recipes: [recipe] });
+  });
+  const existingKeys = new Set(state.recipes.map(checklistRecipeKey));
+  const rarityColors = CK.RARITY_COLORS || {};
+  const rarityChips = catalogRarityOrder().map((code) => {
+    const on = activeRarities.includes(code);
+    const color = rarityColors[code] || '';
+    return `<button class="inv-chip${on ? ' on' : ''}" type="button" data-catalog-rarity="${esc(code)}" data-catalog-focus="rarity-${esc(code)}" aria-pressed="${on}" title="${esc(RARITY[code] || code)}"${color ? ` style="--rc:${esc(color)}"` : ''}><b>${esc(code)}</b><span>${esc(RARITY[code] || '')}</span></button>`;
+  }).join('');
+  let tagButtonText;
+  if (!activeTags.length) tagButtonText = 'Любой тег';
+  else if (activeTags.length === 1) tagButtonText = `[${activeTags[0]}]`;
+  else tagButtonText = `${activeTags.length} ${plural(activeTags.length, 'тег', 'тега', 'тегов')}`;
+  const tagButtonTitle = activeTags.length
+    ? `Выбрано: ${activeTags.map((tag) => `[${tag}]`).join(', ')}`
+    : 'Теги не выбраны — показать все';
+  const tagOptions = allTags.length
+    ? allTags.map((tag, index) => {
+        const on = activeTags.includes(tag);
+        return `<label class="inv-multi-opt"><input type="checkbox" id="catalogTag${index}" data-catalog-tag="${esc(tag)}" data-catalog-focus="tag-${index}"${on ? ' checked' : ''}><span>[${esc(tag)}]</span></label>`;
+      }).join('')
+    : '<span class="where-meta">В каталоге нет тегов.</span>';
+
+  const header = `<div class="detail-head catalog-head">
+      <div class="kicker"><span>Каталог рецептов</span></div>
+      <div class="title-row"><h1>Все рецепты</h1></div>
+      <div class="meta" data-catalog-meta>${esc(catalogMetaText(found.length, all.length, visible.length))}</div>
+      <div class="sum-controls">
+        <div class="search-box sum-search">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="M16.5 16.5 21 21"></path></svg>
+          <input id="catalogSearch" type="search" placeholder="Поиск: название, номер, ресурс, тег…" autocomplete="off" spellcheck="false" value="${esc(state.catalogQuery)}">
+        </div>
+        <button class="btn ghost small" type="button" data-act="catalogaddall"${found.length ? '' : ' disabled'} title="Добавить в чек-лист все рецепты, подходящие под фильтры">＋ Добавить найденные (${fmt(found.length)})</button>
+      </div>
+      <div class="inv-filters">
+        <div class="inv-chips" role="group" aria-label="Фильтр по редкости" title="Можно выбрать несколько редкостей">
+          <span class="inv-filter-label">Редкость:</span>
+          ${rarityChips}
+        </div>
+        <div class="inv-multi catalog-tags-wrap${catalogTagsOpen ? ' open' : ''}${activeTags.length ? ' has-sel' : ''}" data-catalog-tag-wrap>
+          <button class="inv-filter inv-multi-btn" type="button" data-catalog-tag-toggle data-catalog-focus="tag-toggle" aria-haspopup="true" aria-expanded="${catalogTagsOpen}" title="${esc(tagButtonTitle)}">
+            <span class="inv-filter-label">Теги:</span>
+            <span class="inv-multi-value">${esc(tagButtonText)}</span>
+            <span class="inv-multi-caret" aria-hidden="true">▾</span>
+          </button>
+          <div class="inv-multi-panel"${catalogTagsOpen ? '' : ' hidden'} role="group" aria-label="Фильтр по тегам">
+            <div class="inv-multi-head">
+              <span>Можно выбрать несколько</span>
+              <button class="inv-multi-clear" type="button" data-catalog-tag-clear${activeTags.length ? '' : ' disabled'}>Сбросить</button>
+            </div>
+            <div class="inv-multi-list">${tagOptions}</div>
+          </div>
+        </div>
+        <button class="btn ghost small" type="button" data-act="catalogresetfilters" title="Сбросить все фильтры каталога">Сбросить</button>
+      </div>
+      <div class="sum-tools">
+        <span class="sum-hint">Рецепты из каталога добавляются в список «Рецепты» и сохраняются в этом браузере.</span>
+      </div>
+    </div>`;
+
+  let body;
+  if (!all.length) {
+    body = summaryEmptyHTML(
+      'Каталог пуст',
+      'В файлах data/recipes/*.json нет ни одного рецепта. Пересоберите их из локальных выгрузок.',
+      ''
+    );
+  } else if (!found.length) {
+    body = summaryEmptyHTML(
+      'Ничего не найдено',
+      'Запрос или фильтры скрыли все рецепты. Измените условия.',
+      '<button class="btn ghost" type="button" data-act="catalogresetfilters">Сбросить фильтры</button>'
+    );
+  } else {
+    body = groups.map((group) => catalogGroupHTML(group.rarity, group.recipes, existingKeys)).join('');
+    if (visible.length < found.length) {
+      const rest = found.length - visible.length;
+      body += `<div class="catalog-more"><button class="btn ghost" type="button" data-act="catalogmore">Показать ещё ${fmt(Math.min(CATALOG_PAGE, rest))}</button></div>`;
+    }
+  }
+
+  detail.innerHTML = header + body;
+
+  if (focusKey) {
+    const target = Array.prototype.slice.call(detail.querySelectorAll('[data-catalog-focus]'))
+      .find((el) => el.dataset.catalogFocus === focusKey);
+    if (target) {
+      try { target.focus({ preventScroll: true }); } catch (err) { target.focus(); }
+    }
+  } else if (activeId) {
+    const target = document.getElementById(activeId);
+    if (target && detail.contains(target)) {
+      try { target.focus({ preventScroll: true }); } catch (err) { target.focus(); }
+      if (keepFocus && caret != null) {
+        try { target.setSelectionRange(caret, caret); } catch (err) { /* ignore */ }
+      }
+    }
+  }
+  const nextPanelList = detail.querySelector('[data-catalog-tag-wrap] .inv-multi-list');
+  if (nextPanelList) nextPanelList.scrollTop = panelScroll;
+}
+
 /* ---------- Карта мира ---------- */
 const MAP_BADGE_LIMIT = 9;
 
@@ -1129,7 +1410,7 @@ function addMapResources(keys) {
   if (added) {
     state.mapSelected = current;
     saveState();
-    renderMap();
+    renderMap({ preserveScroll: true });
   }
   return added;
 }
@@ -1274,7 +1555,10 @@ function refreshMapPicker() {
 
 function mapLegendHTML(selected) {
   if (!selected.length) {
-    return '<div class="map-legend-hint">Выберите ресурсы в списке справа или отметьте их кнопками выше — на карте появятся номера и цвета. Ресурсы, доступные во всех локациях, на карте не отмечаются. Нажмите на гекс, чтобы посмотреть ресурсы локации.</div>';
+    return `<div class="map-legend-hint">
+      <span class="map-hint-desktop">Выберите ресурсы в списке справа или отметьте их кнопками выше — на карте появятся номера и цвета. Ресурсы, доступные во всех локациях, на карте не отмечаются. Нажмите на гекс, чтобы посмотреть ресурсы локации.</span>
+      <span class="map-hint-mobile">Отметьте ресурсы в списке ниже или нажмите на гекс. Масштаб — кнопками под картой или щипком.</span>
+    </div>`;
   }
   return `<div class="map-legend-list">${selected.map((item) => {
     const places = item.entry.allLocations ? 'Все локации' : (item.entry.locations || []).join(', ');
@@ -1301,13 +1585,125 @@ function syncMapFullscreenButton() {
   btn.title = on ? 'Выйти из полноэкранного режима' : 'Развернуть карту на весь экран';
 }
 
-function renderMap() {
+function mapZoomClamp(value) {
+  const num = Number(value);
+  if (!Number.isFinite(num)) return MAP_ZOOM_MIN;
+  return Math.max(MAP_ZOOM_MIN, Math.min(MAP_ZOOM_MAX, Math.round(num * 100) / 100));
+}
+
+function applyMapZoom() {
+  const scroll = detail.querySelector('.map-scroll');
+  if (!scroll) return;
+  const svg = scroll.querySelector('.map-svg');
+  if (!svg) return;
+  const zoomed = mapZoom > MAP_ZOOM_MIN + 0.001;
+  const fullscreen = mapIsFullscreen();
+  scroll.classList.toggle('zoomed', zoomed);
+  scroll.classList.toggle('map-lowzoom', mapZoom < MAP_ZOOM_LOW);
+  if (fullscreen) {
+    svg.style.width = '';
+    svg.style.height = zoomed ? `${(mapZoom * 100).toFixed(1)}%` : '';
+  } else {
+    svg.style.height = '';
+    svg.style.width = zoomed ? `${(mapZoom * 100).toFixed(1)}%` : '';
+  }
+  const val = detail.querySelector('[data-map-zoom-val]');
+  if (val) val.textContent = `${Math.round(mapZoom * 100)}%`;
+  const out = detail.querySelector('[data-act="mapzoomout"]');
+  const inb = detail.querySelector('[data-act="mapzoomin"]');
+  const reset = detail.querySelector('[data-act="mapzoomreset"]');
+  if (out) out.disabled = mapZoom <= MAP_ZOOM_MIN + 0.001;
+  if (inb) inb.disabled = mapZoom >= MAP_ZOOM_MAX - 0.001;
+  if (reset) reset.disabled = !zoomed;
+}
+
+function setMapZoom(next, anchor) {
+  const target = mapZoomClamp(next);
+  const scroll = detail.querySelector('.map-scroll');
+  if (!scroll || Math.abs(target - mapZoom) < 0.001) return;
+  const svg = scroll.querySelector('.map-svg');
+  const oldZoom = mapZoom;
+  let contentX = 0;
+  let contentY = 0;
+  let anchorX = 0;
+  let anchorY = 0;
+  if (svg) {
+    anchorX = anchor && Number.isFinite(anchor.x)
+      ? Math.max(0, Math.min(scroll.clientWidth, anchor.x))
+      : scroll.clientWidth / 2;
+    anchorY = anchor && Number.isFinite(anchor.y)
+      ? Math.max(0, Math.min(scroll.clientHeight, anchor.y))
+      : scroll.clientHeight / 2;
+    contentX = (scroll.scrollLeft + anchorX) / oldZoom;
+    contentY = (scroll.scrollTop + anchorY) / oldZoom;
+  }
+  mapZoom = target;
+  applyMapZoom();
+  if (svg) {
+    const ratio = target / oldZoom;
+    // Форсируем пересчёт размеров, чтобы прокрутка сразу встала по нужной точке.
+    void svg.offsetWidth;
+    scroll.scrollLeft = contentX * ratio - anchorX;
+    scroll.scrollTop = contentY * ratio - anchorY;
+  }
+}
+
+function stepMapZoom(direction, anchor) {
+  setMapZoom(direction > 0 ? mapZoom * MAP_ZOOM_STEP : mapZoom / MAP_ZOOM_STEP, anchor);
+}
+
+function resetMapZoom() {
+  mapZoom = MAP_ZOOM_MIN;
+  applyMapZoom();
+  const scroll = detail.querySelector('.map-scroll');
+  if (scroll) {
+    scroll.scrollLeft = 0;
+    scroll.scrollTop = 0;
+  }
+}
+
+function mapLocationsModalHTML(selected) {
+  const matches = mapMatchesByHex(selected);
+  const hexes = (CK.MAP_LOCATIONS || []).slice().sort((a, b) => a.name.localeCompare(b.name, 'ru'));
+  const items = hexes.map((hex) => {
+    const hits = matches.get(hex.id) || [];
+    return `<button class="map-loc-list-btn${hits.length ? ' has-match' : ''}" type="button" data-maploc-open="${esc(hex.id)}">
+      <span class="map-loc-list-name">${esc(hex.name)}</span>
+      ${hits.length ? `<span class="map-loc-list-badge">${hits.length}</span>` : ''}
+    </button>`;
+  }).join('');
+  return `<div class="modal-card map-loc-list-modal">
+    <div class="modal-head">
+      <h2>Локации мира</h2>
+      <button class="icon-btn" type="button" data-close aria-label="Закрыть">✕</button>
+    </div>
+    <div class="modal-body">
+      <p class="hint">Выберите локацию, чтобы открыть список её ресурсов. Число показывает, сколько выбранных ресурсов есть в этой локации.</p>
+      <div class="map-loc-list">${items}</div>
+    </div>
+    <div class="modal-foot">
+      <span class="spacer"></span>
+      <button class="btn ghost" type="button" data-close>Закрыть</button>
+    </div>
+  </div>`;
+}
+
+function openMapLocations() {
+  openModal(mapLocationsModalHTML(mapSelectedItems()));
+}
+
+function renderMap(options) {
+  const preserveScroll = !!(options && options.preserveScroll);
   const active = document.activeElement;
   const activeRes = active && active.dataset ? (active.dataset.mapRes || '') : '';
   const keepFocus = !!(active && active.id === 'mapSearch');
   const caret = keepFocus ? active.selectionStart : null;
   const prevList = detail.querySelector('.map-picker-list');
   const panelScroll = prevList ? prevList.scrollTop : 0;
+  const prevMapScroll = detail.querySelector('.map-scroll');
+  const mapScrollLeft = prevMapScroll ? prevMapScroll.scrollLeft : 0;
+  const mapScrollTop = prevMapScroll ? prevMapScroll.scrollTop : 0;
+  const pageScrollY = preserveScroll ? window.scrollY : null;
 
   detail.dataset.recipeId = '';
   document.title = 'Карта — Чек-лист';
@@ -1328,7 +1724,10 @@ function renderMap() {
     <div class="detail-head">
       <div class="kicker"><span>Карта мира</span></div>
       <div class="title-row"><h1>Локации и ресурсы</h1></div>
-      <div class="meta">${esc(metaText)}. Расположение и связи гексов как на eonsveta.com/map; нажмите на гекс, чтобы открыть список ресурсов локации.</div>
+      <div class="meta">
+        <span class="map-meta-desktop">${esc(metaText)}. Расположение и связи гексов как на eonsveta.com/map; нажмите на гекс, чтобы открыть список ресурсов локации.</span>
+        <span class="map-meta-mobile">${esc(metaText)}. Нажмите на гекс, чтобы открыть ресурсы локации.</span>
+      </div>
     </div>
     <div class="map-layout">
       <section class="map-board-card" aria-label="Карта мира">
@@ -1336,6 +1735,8 @@ function renderMap() {
           <div class="map-selection-head">
             <b>${selected.length ? `На карте: ${selected.length} ${plural(selected.length, 'ресурс', 'ресурса', 'ресурсов')}` : 'Ресурсы не выбраны'}</b>
             <div class="map-selection-actions">
+              <button class="map-clear map-jump-btn" type="button" data-act="mapresources" title="Перейти к выбору ресурсов">＋ Ресурсы</button>
+              <button class="map-clear" type="button" data-act="maplocations" title="Показать список всех локаций">☰ Локации</button>
               ${selected.length ? '<button class="map-clear" type="button" data-act="mapclear">Снять выбор</button>' : ''}
               <button class="map-clear map-full-btn" type="button" data-act="mapfullscreen" aria-pressed="${fullscreen ? 'true' : 'false'}" title="${fullscreen ? 'Выйти из полноэкранного режима' : 'Развернуть карту на весь экран'}">${fullscreen ? '✕ Выйти из фулскрина' : '⛶ Фулскрин'}</button>
             </div>
@@ -1347,12 +1748,23 @@ function renderMap() {
           <div class="map-bulk-note">«Выборка» — рецепты с отметкой «★ В сводке». Ресурсы, доступные во всех локациях, на карте не отмечаются.</div>
           ${mapLegendHTML(selected)}
         </div>
-        <div class="map-scroll">${mapSvgHTML(selected)}</div>
+        <div class="map-viewport">
+          <div class="map-scroll">${mapSvgHTML(selected)}</div>
+          <div class="map-zoom" role="group" aria-label="Масштаб карты">
+            <button class="map-zoom-btn" type="button" data-act="mapzoomout" aria-label="Уменьшить масштаб" title="Уменьшить">−</button>
+            <span class="map-zoom-val" data-map-zoom-val>100%</span>
+            <button class="map-zoom-btn" type="button" data-act="mapzoomin" aria-label="Увеличить масштаб" title="Увеличить">＋</button>
+            <button class="map-zoom-btn map-zoom-reset" type="button" data-act="mapzoomreset" aria-label="Показать всю карту" title="Показать всю карту">↺</button>
+          </div>
+        </div>
       </section>
       <aside class="map-side" aria-label="Выбор ресурсов">
         <div class="map-picker-head">
           <input id="mapSearch" type="search" placeholder="Поиск ресурса…" value="${esc(state.mapQuery || '')}" aria-label="Поиск ресурса на карте" autocomplete="off" spellcheck="false">
-          <div class="map-picker-meta"><span data-map-count>${esc(mapPickerCountText(data))}</span></div>
+          <div class="map-picker-meta">
+            <span data-map-count>${esc(mapPickerCountText(data))}</span>
+            <button class="map-jump-up" type="button" data-act="maptop">↑ К карте</button>
+          </div>
         </div>
         <div class="map-picker-list" data-map-picker>${mapPickerListHTML(data)}</div>
       </aside>
@@ -1361,6 +1773,16 @@ function renderMap() {
 
   const nextList = detail.querySelector('.map-picker-list');
   if (nextList) nextList.scrollTop = panelScroll;
+  applyMapZoom();
+  const nextMapScroll = detail.querySelector('.map-scroll');
+  if (nextMapScroll) {
+    nextMapScroll.scrollLeft = mapScrollLeft;
+    nextMapScroll.scrollTop = mapScrollTop;
+  }
+  if (pageScrollY != null) {
+    try { window.scrollTo({ top: pageScrollY, left: window.scrollX, behavior: 'instant' }); }
+    catch (err) { window.scrollTo(0, pageScrollY); }
+  }
   if (keepFocus) {
     const input = $('#mapSearch', detail);
     if (input) {
@@ -1442,6 +1864,7 @@ function openMapLocation(hexId) {
       ${common.length ? `<details class="map-loc-common"><summary>Доступно во всех локациях <span>${common.length}</span></summary>${mapLocationGroupsHTML(common, false)}</details>` : ''}
     </div>
     <div class="modal-foot">
+      <button class="btn ghost small" type="button" data-maplocations>← Все локации</button>
       <span class="spacer"></span>
       <button class="btn ghost" type="button" data-close>Закрыть</button>
     </div>
@@ -1651,13 +2074,24 @@ function addDemo() {
 /* ---------- Модальное окно добавления ---------- */
 function openModal(html, setup) {
   modal.innerHTML = html;
-  if (typeof modal.showModal === 'function') modal.showModal();
-  else modal.setAttribute('open', '');
+  if (!modal.open) {
+    if (typeof modal.showModal === 'function') modal.showModal();
+    else modal.setAttribute('open', '');
+  }
   if (typeof setup === 'function') setup();
 }
 
 modal.addEventListener('close', () => { modal.innerHTML = ''; });
 modal.addEventListener('click', (event) => {
+  const mapLocOpen = event.target.closest('[data-maploc-open]');
+  if (mapLocOpen) {
+    openMapLocation(mapLocOpen.dataset.maplocOpen);
+    return;
+  }
+  if (event.target.closest('[data-maplocations]')) {
+    openMapLocations();
+    return;
+  }
   const mapPick = event.target.closest('[data-map-pick]');
   if (mapPick) {
     const key = mapPick.dataset.mapPick || '';
@@ -1670,7 +2104,7 @@ modal.addEventListener('click', (event) => {
       saveState();
       modal.close();
       if (state.view !== 'map') setView('map');
-      else renderMap();
+      else renderMap({ preserveScroll: true });
       toast(already ? 'Ресурс уже выбран на карте' : `Ресурс «${entry.name}» показан на карте`);
     }
     return;
@@ -2039,7 +2473,7 @@ function closeSidebar() {
 function applyHashSelection() {
   const hash = String(location.hash || '').replace(/^#/, '');
   if (!hash) return;
-  if (hash.toLowerCase() === 'summary' || hash.toLowerCase() === 'inventory' || hash.toLowerCase() === 'map') {
+  if (hash.toLowerCase() === 'summary' || hash.toLowerCase() === 'inventory' || hash.toLowerCase() === 'map' || hash.toLowerCase() === 'catalog') {
     state.view = hash.toLowerCase();
     return;
   }
@@ -2133,7 +2567,7 @@ detail.addEventListener('click', (event) => {
     const key = mapRemoveEl.dataset.mapRemove || '';
     state.mapSelected = mapSelectedList().filter((item) => item !== key);
     saveState();
-    renderMap();
+    renderMap({ preserveScroll: true });
     return;
   }
 
@@ -2188,6 +2622,38 @@ detail.addEventListener('click', (event) => {
     }
     invLocOpen = true;
     renderInventory();
+    return;
+  }
+
+  const catalogRarityBtn = event.target.closest('[data-catalog-rarity]');
+  if (catalogRarityBtn) {
+    const code = catalogRarityBtn.dataset.catalogRarity || '';
+    const allowed = catalogRarityOrder();
+    if (allowed.includes(code)) {
+      state.catalogRarity = toggleFilterList(state.catalogRarity, code, allowed);
+      catalogLimit = CATALOG_PAGE;
+      saveState();
+      renderCatalog();
+    }
+    return;
+  }
+
+  const catalogTagToggle = event.target.closest('[data-catalog-tag-toggle]');
+  if (catalogTagToggle) {
+    catalogTagsOpen = !catalogTagsOpen;
+    renderCatalog();
+    return;
+  }
+
+  const catalogTagClear = event.target.closest('[data-catalog-tag-clear]');
+  if (catalogTagClear) {
+    if (state.catalogTags.length) {
+      state.catalogTags = [];
+      saveState();
+    }
+    catalogTagsOpen = true;
+    catalogLimit = CATALOG_PAGE;
+    renderCatalog();
     return;
   }
 
@@ -2275,6 +2741,44 @@ detail.addEventListener('click', (event) => {
     renderInventory();
     return;
   }
+  if (action === 'catalogresetfilters') {
+    state.catalogQuery = '';
+    state.catalogRarity = [];
+    state.catalogTags = [];
+    catalogTagsOpen = false;
+    catalogLimit = CATALOG_PAGE;
+    saveState();
+    renderCatalog();
+    return;
+  }
+  if (action === 'catalogadd') {
+    const recipe = catalogState.byKey.get(actionEl.dataset.catalogAdd || '');
+    if (!recipe) return;
+    const added = addCatalogToChecklist([recipe]);
+    if (added) toast('Рецепт добавлен в чек-лист');
+    return;
+  }
+  if (action === 'catalogaddall') {
+    const found = filteredCatalogRecipes();
+    if (!found.length) return;
+    const added = addCatalogToChecklist(found);
+    toast(added
+      ? `Добавлено в чек-лист: ${fmt(added)} ${plural(added, 'рецепт', 'рецепта', 'рецептов')}`
+      : 'Все найденные рецепты уже в чек-листе');
+    return;
+  }
+  if (action === 'catalogmore') {
+    catalogLimit += CATALOG_PAGE;
+    renderCatalog();
+    return;
+  }
+  if (action === 'catalogreload') {
+    catalogState.error = '';
+    catalogState.loaded = false;
+    catalogState.loadPromise = null;
+    renderCatalog();
+    return;
+  }
   if (action === 'inclall') {
     state.recipes.forEach((item) => { item.excluded = false; });
     saveState();
@@ -2296,9 +2800,26 @@ detail.addEventListener('click', (event) => {
   if (action === 'mapclear') {
     state.mapSelected = [];
     saveState();
-    renderMap();
+    renderMap({ preserveScroll: true });
     return;
   }
+  if (action === 'maplocations') {
+    openMapLocations();
+    return;
+  }
+  if (action === 'mapresources') {
+    const side = detail.querySelector('.map-side');
+    if (side) side.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    return;
+  }
+  if (action === 'maptop') {
+    const board = detail.querySelector('.map-board-card');
+    if (board) board.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    return;
+  }
+  if (action === 'mapzoomin') { stepMapZoom(1); return; }
+  if (action === 'mapzoomout') { stepMapZoom(-1); return; }
+  if (action === 'mapzoomreset') { resetMapZoom(); return; }
   if (action === 'mapfullscreen') {
     if (mapIsFullscreen()) {
       if (document.exitFullscreen) document.exitFullscreen().catch(() => {});
@@ -2424,6 +2945,12 @@ detail.addEventListener('input', (event) => {
     if (!invComposing) renderInventory();
     return;
   }
+  if (event.target.id === 'catalogSearch') {
+    state.catalogQuery = event.target.value;
+    catalogLimit = CATALOG_PAGE;
+    if (!catalogComposing) renderCatalog();
+    return;
+  }
   if (event.target.id === 'mapSearch') {
     state.mapQuery = event.target.value;
     if (!mapComposing) refreshMapPicker();
@@ -2475,7 +3002,7 @@ detail.addEventListener('change', (event) => {
       else list.push(key);
       state.mapSelected = list;
       saveState();
-      renderMap();
+      renderMap({ preserveScroll: true });
       const target = Array.prototype.slice.call(detail.querySelectorAll('[data-map-res]'))
         .find((el) => el.dataset.mapRes === key);
       if (target) {
@@ -2511,6 +3038,18 @@ detail.addEventListener('change', (event) => {
       invLocOpen = true;
       saveState();
       renderInventory();
+    }
+    return;
+  }
+  if (event.target.matches('[data-catalog-tag]')) {
+    const tag = event.target.dataset.catalogTag || '';
+    const allowed = catalogState.tags || [];
+    if (allowed.includes(tag)) {
+      state.catalogTags = toggleFilterList(state.catalogTags, tag, allowed);
+      catalogTagsOpen = true;
+      catalogLimit = CATALOG_PAGE;
+      saveState();
+      renderCatalog();
     }
     return;
   }
@@ -2552,6 +3091,7 @@ detail.addEventListener('change', (event) => {
 detail.addEventListener('compositionstart', (event) => {
   if (event.target.id === 'sumSearch') sumComposing = true;
   if (event.target.id === 'invSearch') invComposing = true;
+  if (event.target.id === 'catalogSearch') catalogComposing = true;
   if (event.target.id === 'mapSearch') mapComposing = true;
 });
 
@@ -2568,6 +3108,13 @@ detail.addEventListener('compositionend', (event) => {
     renderInventory();
     return;
   }
+  if (event.target.id === 'catalogSearch') {
+    catalogComposing = false;
+    state.catalogQuery = event.target.value;
+    catalogLimit = CATALOG_PAGE;
+    renderCatalog();
+    return;
+  }
   if (event.target.id === 'mapSearch') {
     mapComposing = false;
     state.mapQuery = event.target.value;
@@ -2582,6 +3129,55 @@ detail.addEventListener('keydown', (event) => {
   event.preventDefault();
   openMapLocation(mapLocEl.dataset.mapLoc);
 });
+
+// Масштабирование карты: щипок двумя пальцами и Ctrl/⌘ + колесо мыши.
+detail.addEventListener('touchstart', (event) => {
+  if (event.touches.length !== 2) return;
+  const scroll = event.target.closest ? event.target.closest('.map-scroll') : null;
+  if (!scroll) return;
+  const a = event.touches[0];
+  const b = event.touches[1];
+  mapPinch = {
+    scroll,
+    startDist: Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY) || 1,
+    startZoom: mapZoom
+  };
+}, { passive: true });
+
+detail.addEventListener('touchmove', (event) => {
+  if (!mapPinch || event.touches.length !== 2) return;
+  if (!mapPinch.scroll.isConnected) {
+    mapPinch = null;
+    return;
+  }
+  event.preventDefault();
+  const a = event.touches[0];
+  const b = event.touches[1];
+  const dist = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY) || 1;
+  const rect = mapPinch.scroll.getBoundingClientRect();
+  setMapZoom(mapPinch.startZoom * (dist / mapPinch.startDist), {
+    x: (a.clientX + b.clientX) / 2 - rect.left,
+    y: (a.clientY + b.clientY) / 2 - rect.top
+  });
+}, { passive: false });
+
+const endMapPinch = (event) => {
+  if (!event.touches || event.touches.length < 2) mapPinch = null;
+};
+detail.addEventListener('touchend', endMapPinch, { passive: true });
+detail.addEventListener('touchcancel', () => { mapPinch = null; }, { passive: true });
+
+detail.addEventListener('wheel', (event) => {
+  if (!event.ctrlKey && !event.metaKey) return;
+  const scroll = event.target.closest ? event.target.closest('.map-scroll') : null;
+  if (!scroll) return;
+  event.preventDefault();
+  const rect = scroll.getBoundingClientRect();
+  setMapZoom(mapZoom * (event.deltaY < 0 ? 1.15 : 1 / 1.15), {
+    x: event.clientX - rect.left,
+    y: event.clientY - rect.top
+  });
+}, { passive: false });
 
 function syncCounterInput(event) {
   const input = event.target.closest('.got');
@@ -2603,11 +3199,25 @@ function syncInvLocPanel() {
   if (panel) panel.hidden = !invLocOpen;
 }
 
+function syncCatalogTagPanel() {
+  const wrap = detail.querySelector('[data-catalog-tag-wrap]');
+  if (!wrap) return;
+  wrap.classList.toggle('open', catalogTagsOpen);
+  const btn = wrap.querySelector('[data-catalog-tag-toggle]');
+  if (btn) btn.setAttribute('aria-expanded', String(catalogTagsOpen));
+  const panel = wrap.querySelector('.inv-multi-panel');
+  if (panel) panel.hidden = !catalogTagsOpen;
+}
+
 document.addEventListener('click', (event) => {
-  if (!invLocOpen) return;
-  if (event.target.closest('[data-inv-loc-wrap]')) return;
-  invLocOpen = false;
-  syncInvLocPanel();
+  if (invLocOpen && !event.target.closest('[data-inv-loc-wrap]')) {
+    invLocOpen = false;
+    syncInvLocPanel();
+  }
+  if (catalogTagsOpen && !event.target.closest('[data-catalog-tag-wrap]')) {
+    catalogTagsOpen = false;
+    syncCatalogTagPanel();
+  }
 });
 
 document.addEventListener('keydown', (event) => {
@@ -2618,10 +3228,18 @@ document.addEventListener('keydown', (event) => {
     if (btn) btn.focus();
     return;
   }
+  if (event.key === 'Escape' && catalogTagsOpen && !modal.open) {
+    catalogTagsOpen = false;
+    syncCatalogTagPanel();
+    const btn = detail.querySelector('[data-catalog-tag-toggle]');
+    if (btn) btn.focus();
+    return;
+  }
   if (event.key === '/' && !modal.open && !/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName)) {
     event.preventDefault();
     const target = state.view === 'summary' ? $('#sumSearch', detail)
       : state.view === 'inventory' ? $('#invSearch', detail)
+      : state.view === 'catalog' ? $('#catalogSearch', detail)
       : state.view === 'map' ? $('#mapSearch', detail)
       : searchInput;
     if (target) {
@@ -2632,7 +3250,10 @@ document.addEventListener('keydown', (event) => {
   if (event.key === 'Escape' && sidebar.classList.contains('open')) closeSidebar();
 });
 
-document.addEventListener('fullscreenchange', syncMapFullscreenButton);
+document.addEventListener('fullscreenchange', () => {
+  syncMapFullscreenButton();
+  applyMapZoom();
+});
 
 window.addEventListener('hashchange', () => {
   const beforeId = state.selectedId;

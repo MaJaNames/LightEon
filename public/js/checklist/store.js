@@ -119,6 +119,9 @@ function blankState() {
     invActivity: '',
     invRarity: [],
     invLocation: [],
+    catalogQuery: '',
+    catalogRarity: [],
+    catalogTags: [],
     mapSelected: [],
     mapQuery: ''
   };
@@ -181,7 +184,7 @@ function loadState() {
           selectedId: data.selectedId || null,
           filter: ['all', 'active', 'done'].includes(data.filter) ? data.filter : 'all',
           query: '',
-          view: ['recipes', 'summary', 'inventory', 'map'].includes(data.view) ? data.view : 'recipes',
+          view: ['recipes', 'catalog', 'summary', 'inventory', 'map'].includes(data.view) ? data.view : 'recipes',
           summaryScope: ['all', 'active', 'selected'].includes(data.summaryScope) ? data.summaryScope : 'all',
           summaryHideDone: !!data.summaryHideDone,
           sumQuery: '',
@@ -190,6 +193,9 @@ function loadState() {
           invActivity: CK.ATLAS_ACTIVITIES && CK.ATLAS_ACTIVITIES.includes(data.invActivity) ? data.invActivity : '',
           invRarity: normalizeFilterList(data.invRarity, CK.ATLAS_RARITY_ORDER || Object.keys(CK.RARITY || {})),
           invLocation: normalizeFilterList(data.invLocation, CK.ATLAS_LOCATIONS || []),
+          catalogQuery: '',
+          catalogRarity: normalizeFilterList(data.catalogRarity, CK.ATLAS_RARITY_ORDER || Object.keys(CK.RARITY || {})),
+          catalogTags: (Array.isArray(data.catalogTags) ? data.catalogTags : []).map((value) => String(value)).filter(Boolean),
           mapSelected: (() => {
             const allowed = new Map((CK.ATLAS || []).map((entry) => [entry.key, entry]));
             const seen = new Set();
@@ -231,6 +237,8 @@ function saveState() {
       invActivity: state.invActivity,
       invRarity: state.invRarity,
       invLocation: state.invLocation,
+      catalogRarity: state.catalogRarity,
+      catalogTags: state.catalogTags,
       mapSelected: state.mapSelected || []
     }));
   } catch (err) {

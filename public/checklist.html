@@ -6,9 +6,9 @@
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="#f4f1ea">
 <title>Чек-лист рецептов — Эон Света</title>
-<link rel="stylesheet" href="css/theme.css?v=12">
-<link rel="stylesheet" href="css/checklist.css?v=12">
-<script src="js/core/theme.js?v=12"></script>
+<link rel="stylesheet" href="css/theme.css?v=14">
+<link rel="stylesheet" href="css/checklist.css?v=14">
+<script src="js/core/theme.js?v=14"></script>
 </head>
 <body>
 <div class="app">
@@ -60,6 +60,7 @@
     <div class="view-bar">
       <div class="view-switch" role="tablist" aria-label="Разделы чек-листа">
         <button class="view-tab" type="button" role="tab" data-view="recipes" aria-selected="true">Рецепты</button>
+        <button class="view-tab" type="button" role="tab" data-view="catalog" aria-selected="false">Каталог</button>
         <button class="view-tab" type="button" role="tab" data-view="summary" aria-selected="false">Сводка ресурсов</button>
         <button class="view-tab" type="button" role="tab" data-view="inventory" aria-selected="false">Инвентарь</button>
         <button class="view-tab" type="button" role="tab" data-view="map" aria-selected="false">Карта</button>
@@ -73,14 +74,15 @@
 <input type="file" id="importFile" accept=".json,application/json" hidden>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-<script src="js/core/util.js?v=12"></script>
-<script src="data/site-data.js?v=12"></script>
-<script src="js/checklist/config.js?v=12"></script>
-<script src="js/checklist/utils.js?v=12"></script>
-<script src="js/checklist/atlas.js?v=12"></script>
-<script src="js/checklist/map.js?v=12"></script>
-<script src="js/checklist/parser.js?v=12"></script>
-<script src="js/checklist/store.js?v=12"></script>
-<script src="js/checklist/app.js?v=12"></script>
+<script src="js/core/util.js?v=14"></script>
+<script src="data/site-data.js?v=14"></script>
+<script src="js/checklist/config.js?v=14"></script>
+<script src="js/checklist/utils.js?v=14"></script>
+<script src="js/checklist/atlas.js?v=14"></script>
+<script src="js/checklist/map.js?v=14"></script>
+<script src="js/checklist/parser.js?v=14"></script>
+<script src="js/checklist/store.js?v=14"></script>
+<script src="js/checklist/catalog.js?v=14"></script>
+<script src="js/checklist/app.js?v=14"></script>
 </body>
 </html>
