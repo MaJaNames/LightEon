@@ -1,0 +1,27 @@
+/* Общая палитра сайта «Эон Света»: справочник и чек-лист. */
+:root {
+  --bg: #f4f1ea;
+  --bg-elev: #fbf9f4;
+  --panel: #ffffff;
+  --ink: #22201c;
+  --muted: #6d675d;
+  --line: #e2dccf;
+  --accent: #8a5a2b;
+  --accent-soft: #f0e3d2;
+  --accent-ink: #6b431f;
+  --code-bg: #f1ede4;
+  color-scheme: light;
+}
+[data-theme="dark"] {
+  --bg: #14171b;
+  --bg-elev: #191d22;
+  --panel: #1e2329;
+  --ink: #e8e3d8;
+  --muted: #a49c8e;
+  --line: #2c333b;
+  --accent: #d9a15f;
+  --accent-soft: #33281c;
+  --accent-ink: #f0c58c;
+  --code-bg: #262c33;
+  color-scheme: dark;
+}

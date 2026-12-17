@@ -1,0 +1,271 @@
+/* Модель чек-листа: рецепты, общий инвентарь, localStorage и слияние импорта. */
+(function (global) {
+  'use strict';
+  const CK = global.EonChecklist = global.EonChecklist || {};
+  const { $ } = global.EonUtil;
+  const {
+    STORAGE_KEY, MAX_RESOURCE, clamp, normalizeQty, normalizeBonus, normalizeCat,
+    effectiveNeed, etherKey, itemKey, uid
+  } = CK;
+
+function invAmount(key, inv) {
+  const source = inv || (state && state.inventory) || {};
+  const value = Number(source[key]);
+  return Number.isFinite(value) && value > 0 ? Math.floor(value) : 0;
+}
+
+function setInvAmount(key, value, inv) {
+  if (!key) return;
+  const next = Math.floor(Number(value));
+  const target = inv || state.inventory;
+  if (!target) return;
+  if (!Number.isFinite(next) || next <= 0) delete target[key];
+  else target[key] = Math.min(next, MAX_RESOURCE);
+}
+
+function buildInventory(recipes) {
+  const inventory = {};
+  recipes.forEach((recipe) => {
+    const keep = (key, value) => {
+      const amount = Math.floor(Number(value) || 0);
+      if (amount > (inventory[key] || 0)) inventory[key] = amount;
+    };
+    keep(etherKey(), recipe.etherGot);
+    recipe.items.forEach((item) => keep(itemKey(item), item.got));
+  });
+  return inventory;
+}
+
+function syncRecipeFromInventory(recipe, inv) {
+  recipe.etherGot = Math.min(invAmount(etherKey(), inv), effectiveNeed(recipe, recipe.ether));
+  recipe.items.forEach((item) => {
+    item.got = Math.min(invAmount(itemKey(item), inv), effectiveNeed(recipe, item.need));
+  });
+}
+
+function syncAllFromInventory(inv) {
+  state.recipes.forEach((recipe) => syncRecipeFromInventory(recipe, inv));
+}
+
+function normalizeFilterList(raw, allowed) {
+  const values = Array.isArray(raw) ? raw : (raw == null || raw === '' ? [] : [raw]);
+  const picked = new Set(values.map((value) => String(value)));
+  return (allowed || []).filter((value) => picked.has(value));
+}
+
+function toggleFilterList(current, value, allowed) {
+  const set = new Set(Array.isArray(current) ? current : []);
+  if (set.has(value)) set.delete(value);
+  else set.add(value);
+  return normalizeFilterList([...set], allowed);
+}
+
+function blankState() {
+  return {
+    recipes: [],
+    inventory: {},
+    selectedId: null,
+    filter: 'all',
+    query: '',
+    view: 'recipes',
+    summaryScope: 'all',
+    summaryHideDone: false,
+    sumQuery: '',
+    invQuery: '',
+    invHideEnough: false,
+    invActivity: '',
+    invRarity: [],
+    invLocation: []
+  };
+}
+
+function normalizeRecipe(raw) {
+  const items = Array.isArray(raw && raw.items) ? raw.items : [];
+  const ether = Math.max(0, Math.floor(Number(raw && raw.ether) || 0));
+  const qty = normalizeQty(raw && raw.qty);
+  const bonus = normalizeBonus(raw && raw.bonus);
+  const scaled = { qty, bonus };
+  return {
+    id: (raw && raw.id) || uid(),
+    num: Math.max(0, Math.floor(Number(raw && raw.num) || 0)),
+    type: String((raw && raw.type) || '').trim(),
+    title: String((raw && raw.title) || 'Без названия').trim() || 'Без названия',
+    rarity: String((raw && raw.rarity) || '').trim(),
+    inSummary: !!(raw && raw.inSummary),
+    excluded: !!(raw && raw.excluded),
+    qty,
+    bonus,
+    ether,
+    etherGot: clamp(Math.floor(Number(raw && raw.etherGot) || 0), 0, effectiveNeed(scaled, ether)),
+    items: items.map((item) => {
+      const need = Math.max(0, Math.floor(Number(item && item.need) || 0));
+      return {
+        name: String((item && item.name) || 'Ресурс'),
+        cat: normalizeCat(item && item.cat),
+        icon: String((item && item.icon) || 'Leaf_Coin'),
+        need,
+        got: clamp(Math.floor(Number(item && item.got) || 0), 0, effectiveNeed(scaled, need))
+      };
+    }),
+    createdAt: Number(raw && raw.createdAt) || Date.now()
+  };
+}
+
+function loadState() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (raw) {
+      const data = JSON.parse(raw);
+      if (data && Array.isArray(data.recipes)) {
+        const recipes = data.recipes.map(normalizeRecipe);
+        const rawInventory = data.inventory && typeof data.inventory === 'object' && !Array.isArray(data.inventory)
+          ? data.inventory
+          : buildInventory(recipes);
+        const migratedInventory = CK.migrateInventory
+          ? CK.migrateInventory(rawInventory, recipes)
+          : rawInventory;
+        const inventory = {};
+        Object.keys(migratedInventory).forEach((key) => {
+          const amount = Math.floor(Number(migratedInventory[key]));
+          if (Number.isFinite(amount) && amount > 0) inventory[key] = Math.min(amount, MAX_RESOURCE);
+        });
+        const loaded = {
+          recipes,
+          inventory,
+          selectedId: data.selectedId || null,
+          filter: ['all', 'active', 'done'].includes(data.filter) ? data.filter : 'all',
+          query: '',
+          view: ['recipes', 'summary', 'inventory'].includes(data.view) ? data.view : 'recipes',
+          summaryScope: ['all', 'active', 'selected'].includes(data.summaryScope) ? data.summaryScope : 'all',
+          summaryHideDone: !!data.summaryHideDone,
+          sumQuery: '',
+          invQuery: '',
+          invHideEnough: !!data.invHideEnough,
+          invActivity: CK.ATLAS_ACTIVITIES && CK.ATLAS_ACTIVITIES.includes(data.invActivity) ? data.invActivity : '',
+          invRarity: normalizeFilterList(data.invRarity, CK.ATLAS_RARITY_ORDER || Object.keys(CK.RARITY || {})),
+          invLocation: normalizeFilterList(data.invLocation, CK.ATLAS_LOCATIONS || [])
+        };
+        loaded.recipes.forEach((recipe) => syncRecipeFromInventory(recipe, inventory));
+        return loaded;
+      }
+    }
+  } catch (err) {
+    console.warn('Не удалось загрузить чек-лист', err);
+  }
+  return blankState();
+}
+
+let storageFailed = false;
+
+function saveState() {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({
+      version: 1,
+      recipes: state.recipes,
+      inventory: state.inventory,
+      selectedId: state.selectedId,
+      filter: state.filter,
+      view: state.view,
+      summaryScope: state.summaryScope,
+      summaryHideDone: state.summaryHideDone,
+      invHideEnough: state.invHideEnough,
+      invActivity: state.invActivity,
+      invRarity: state.invRarity,
+      invLocation: state.invLocation
+    }));
+  } catch (err) {
+    console.warn('Не удалось сохранить чек-лист', err);
+    if (!storageFailed) {
+      storageFailed = true;
+      const note = $('.storage-note');
+      if (note) {
+        note.classList.add('bad');
+        note.textContent = 'Не удалось сохранить в браузере — сделайте экспорт';
+      }
+    }
+  }
+}
+
+function stats(recipe) {
+  let total = 0, got = 0, rows = 0, doneRows = 0;
+  const count = (baseNeed, key) => {
+    const need = effectiveNeed(recipe, baseNeed);
+    const have = invAmount(key);
+    total += need;
+    got += Math.min(have, need);
+    rows += 1;
+    if (need === 0 || have >= need) doneRows += 1;
+  };
+  if (recipe.ether > 0) count(recipe.ether, etherKey());
+  recipe.items.forEach((item) => count(item.need, itemKey(item)));
+  const ready = total === 0 || got >= total;
+  return { total, got, rows, doneRows, pct: total === 0 ? 100 : Math.round((got / total) * 100), ready };
+}
+
+function mergeParsed(parsed) {
+  const existing = state.recipes.find((recipe) => recipe.num === parsed.num);
+  if (existing) {
+    existing.type = parsed.type || existing.type;
+    existing.title = parsed.title || existing.title;
+    existing.rarity = parsed.rarity || existing.rarity;
+    existing.ether = Math.max(0, Math.floor(parsed.ether) || 0);
+    existing.etherGot = Math.min(invAmount(etherKey()), effectiveNeed(existing, existing.ether));
+    existing.items = parsed.items.map((item) => ({
+      name: item.name,
+      cat: item.cat,
+      icon: item.icon,
+      need: item.need,
+      got: Math.min(invAmount(itemKey(item)), effectiveNeed(existing, item.need))
+    }));
+    return { recipe: existing, updated: true };
+  }
+
+  const recipe = normalizeRecipe({ ...parsed, id: uid(), createdAt: Date.now() });
+  syncRecipeFromInventory(recipe);
+  state.recipes.push(recipe);
+  return { recipe, updated: false };
+}
+
+function normalizeIncoming(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  if (raw.num == null && raw.number == null) return null;
+  const recipe = normalizeRecipe({ ...raw, num: raw.num != null ? raw.num : raw.number });
+  if (raw.qty == null) delete recipe.qty;
+  if (raw.bonus == null) delete recipe.bonus;
+  recipe.items = recipe.items.map((item) => ({ ...item, got: Math.min(item.got, effectiveNeed(recipe, item.need)) }));
+  recipe.etherGot = Math.min(recipe.etherGot, effectiveNeed(recipe, recipe.ether));
+  return recipe;
+}
+
+function mergeImported(parsed) {
+  const existing = state.recipes.find((recipe) => recipe.num === parsed.num);
+  if (existing) {
+    existing.type = parsed.type || existing.type;
+    existing.title = parsed.title || existing.title;
+    existing.rarity = parsed.rarity || existing.rarity;
+    existing.inSummary = !!parsed.inSummary;
+    if (parsed.qty != null) existing.qty = normalizeQty(parsed.qty);
+    if (parsed.bonus != null) existing.bonus = normalizeBonus(parsed.bonus);
+    existing.ether = parsed.ether;
+    existing.etherGot = Math.min(invAmount(etherKey()), effectiveNeed(existing, existing.ether));
+    existing.items = parsed.items.map((item) => ({
+      ...item,
+      got: Math.min(invAmount(itemKey(item)), effectiveNeed(existing, item.need))
+    }));
+    return { recipe: existing, updated: true };
+  }
+  const recipe = normalizeRecipe({ ...parsed, id: uid() });
+  syncRecipeFromInventory(recipe);
+  state.recipes.push(recipe);
+  return { recipe, updated: false };
+}
+
+  const state = loadState();
+
+  Object.assign(CK, {
+    state, invAmount, setInvAmount, buildInventory, syncRecipeFromInventory,
+    syncAllFromInventory, blankState, normalizeRecipe, loadState, saveState,
+    normalizeFilterList, toggleFilterList,
+    stats, mergeParsed, normalizeIncoming, mergeImported
+  });
+})(window);

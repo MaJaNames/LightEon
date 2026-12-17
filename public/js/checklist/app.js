@@ -1,0 +1,1960 @@
+/* Интерфейс чек-листа рецептов: список, карточка, сводка, инвентарь, модальные окна. */
+(() => {
+'use strict';
+
+const CK = window.EonChecklist;
+const { $, $$, esc } = window.EonUtil;
+const {
+  STORAGE_KEY, DEMO_TEXT, CATS, RARITY, ICONS, ICON_DEFAULT,
+  fmt, clamp, pct, uid, plural, CAT_ALIASES, normalizeCat, catInfo, catIcon,
+  itemRarity, rarityLabel, rarityBadgeHTML,
+  splitName, MAX_RESOURCE, resourceKey, itemKey, etherKey,
+  CRAFT_BONUS_MIN, CRAFT_BONUS_MAX, normalizeQty, normalizeBonus,
+  craftMultiplier, effectiveNeed, formatBonus, formatFactor, baseUnits,
+  craftCalcHTML, craftMetaText,
+  state, invAmount, setInvAmount, buildInventory, syncRecipeFromInventory,
+  syncAllFromInventory, blankState, normalizeRecipe, loadState, saveState,
+  toggleFilterList, stats, mergeParsed, normalizeIncoming, mergeImported, parseRecipes, recipeToText
+} = CK;
+
+const detail = $('#detail');
+const listEl = $('#recipeList');
+const searchInput = $('#search');
+const sidebar = $('#sidebar');
+const scrim = $('#scrim');
+const modal = $('#modal');
+const toastEl = $('#toast');
+
+let toastTimer = null;
+let invLocOpen = false;
+
+function toast(message) {
+  toastEl.textContent = message;
+  toastEl.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => toastEl.classList.remove('show'), 2300);
+}
+
+function selectedRecipe() {
+  return state.recipes.find((recipe) => recipe.id === state.selectedId) || null;
+}
+
+function matchesQuery(recipe, query) {
+  const haystack = [
+    'рецепт', recipe.num, recipe.title, recipe.type, recipe.rarity,
+    ...recipe.items.map((item) => item.name),
+    ...recipe.items.map((item) => catInfo(item.cat).label),
+    ...recipe.items.map((item) => rarityLabel(itemRarity(item)))
+  ].join(' ').toLowerCase();
+  return haystack.includes(query);
+}
+
+function visibleRecipes() {
+  let list = state.recipes.slice().sort((a, b) => (
+    a.num - b.num || a.title.localeCompare(b.title, 'ru') || a.createdAt - b.createdAt
+  ));
+  if (state.filter === 'active') list = list.filter((recipe) => !stats(recipe).ready);
+  if (state.filter === 'done') list = list.filter((recipe) => stats(recipe).ready);
+  const query = state.query.trim().toLowerCase();
+  if (query) list = list.filter((recipe) => matchesQuery(recipe, query));
+  return list;
+}
+
+function ensureSelection() {
+  if (state.selectedId && state.recipes.some((recipe) => recipe.id === state.selectedId)) return;
+  const list = visibleRecipes();
+  state.selectedId = (list[0] || state.recipes[0] || {}).id || null;
+}
+
+function selectFirstVisible() {
+  const list = visibleRecipes();
+  if (list.length && !list.some((recipe) => recipe.id === state.selectedId)) {
+    state.selectedId = list[0].id;
+    if (state.view === 'recipes') {
+      try { history.replaceState(null, '', `#${list[0].num}`); } catch (err) { /* ignore */ }
+    }
+    return true;
+  }
+  return false;
+}
+
+function renderList() {
+  const all = state.recipes.length;
+  const counted = countedRecipes();
+  const done = counted.filter((recipe) => stats(recipe).ready).length;
+  $('#fAllCount').textContent = all;
+  $('#fActiveCount').textContent = counted.length - done;
+  $('#fDoneCount').textContent = done;
+  $('#listSummary').textContent = all ? `${done} готово из ${counted.length}${all > counted.length ? ` · ${all - counted.length} исключено` : ''}` : 'пока пусто';
+  $$('.chip-btn').forEach((btn) => btn.classList.toggle('active', btn.dataset.filter === state.filter));
+
+  const scrollTop = listEl.scrollTop;
+  const list = visibleRecipes();
+  if (!all) {
+    listEl.innerHTML = '<div class="list-empty">Добавьте первый рецепт — и он появится здесь.</div>';
+    return;
+  }
+  if (!list.length) {
+    listEl.innerHTML = '<div class="list-empty">Ничего не найдено.<br>Измените запрос или фильтр.</div>';
+    return;
+  }
+
+  listEl.innerHTML = list.map((recipe) => {
+    const s = stats(recipe);
+    const meta = recipe.type
+      ? `<span class="ri-type">${esc(recipe.type)}</span>`
+      : '<span class="ri-type">рецепт</span>';
+    const sumMark = recipe.inSummary
+      ? '<span class="ri-sum" title="Добавлен в сводку ресурсов">★</span>'
+      : '';
+    const craftParts = [];
+    if (recipe.qty !== 1) craftParts.push(`×${fmt(recipe.qty)}`);
+    if (recipe.bonus !== 0) craftParts.push(formatBonus(recipe.bonus));
+    const craftMark = craftParts.length
+      ? `<span class="ri-craft" title="Количество и бонус создания">${esc(craftParts.join(' '))}</span>`
+      : '';
+    const excludedMark = recipe.excluded
+      ? '<span class="ri-excluded" title="Исключён из расчётов">⦸</span>'
+      : '';
+    const active = state.view === 'recipes' && recipe.id === state.selectedId;
+    return `<button class="ri${active ? ' active' : ''}${s.ready ? ' ready' : ''}${recipe.excluded ? ' excluded' : ''}" type="button" data-id="${esc(recipe.id)}">
+      <span class="ri-num">${esc(recipe.num)}</span>
+      <span class="ri-main">
+        <span class="ri-title">${excludedMark}${sumMark}${esc(recipe.title)}</span>
+        <span class="ri-meta">${meta}${craftMark}<span>${s.ready ? '· ✓ готов' : `· ${fmt(s.got)} / ${fmt(s.total)}`}</span></span>
+        <span class="ri-bar"><i style="width:${s.pct}%"></i></span>
+      </span>
+      <span class="ri-pct">${s.pct}%</span>
+    </button>`;
+  }).join('');
+  listEl.scrollTop = scrollTop;
+}
+
+function rowHTML(kind, idx, item, need, have) {
+  const cat = CATS[item.cat] ? item.cat : 'Other';
+  const info = catInfo(cat);
+  const parts = splitName(item.name);
+  const rarity = itemRarity(item);
+  const done = need > 0 && have >= need;
+  const baseTitle = need !== item.need ? ` title="Базово: ${fmt(item.need)}"` : '';
+  return `<div class="row${done ? ' done' : ''}" data-kind="${kind}" data-idx="${idx}" data-key="${esc(itemKey(item))}">
+    <span class="cat-icon" style="--cat:${info.color}" title="${esc(info.label)}">${catIcon(cat)}</span>
+    <div class="row-main">
+      <div class="row-name">${esc(parts.base)}${parts.note ? `<span class="soft">${esc(parts.note)}</span>` : ''}${rarity ? rarityBadgeHTML(rarity) : ''}</div>
+      <div class="row-sub"><span>${esc(info.label)}</span><span>${fmt(have)} / ${fmt(need)}</span></div>
+      <div class="row-bar"><i style="width:${pct(have, need)}%"></i></div>
+    </div>
+    <div class="counter">
+      <button class="mini" type="button" data-act="dec" title="Минус один (Shift — минус 10)" aria-label="Уменьшить">−</button>
+      <input class="got" type="number" inputmode="numeric" min="0" max="${MAX_RESOURCE}" value="${have}" aria-label="В инвентаре: ${esc(parts.base)}">
+      <span class="need"${baseTitle}>/ ${fmt(need)}</span>
+      <button class="mini" type="button" data-act="inc" title="Плюс один (Shift — плюс 10)" aria-label="Увеличить">+</button>
+      <button class="mini all${done ? ' on' : ''}" type="button" data-act="allrow" title="Отметить всё или снять отметку" aria-label="Отметить всё">✓</button>
+    </div>
+  </div>`;
+}
+
+function renderDetail() {
+  const recipe = selectedRecipe();
+  if (!recipe) {
+    detail.dataset.recipeId = '';
+    detail.innerHTML = emptyHTML();
+    document.title = 'Чек-лист рецептов — Эон Света';
+    return;
+  }
+
+  detail.dataset.recipeId = recipe.id;
+  const s = stats(recipe);
+  const meta = craftMetaText(recipe, s);
+
+  const etherNeed = effectiveNeed(recipe, recipe.ether);
+  const etherRow = recipe.ether > 0
+    ? rowHTML('ether', 0, { name: 'Эфир', cat: 'Ether', need: recipe.ether }, etherNeed, invAmount(etherKey()))
+    : '';
+  const itemRows = recipe.items.map((item, idx) => rowHTML('item', idx, item, effectiveNeed(recipe, item.need), invAmount(itemKey(item)))).join('');
+
+  detail.innerHTML = `<div class="detail-head">
+      <div class="kicker"><span>Рецепт ${esc(recipe.num)}</span>${recipe.type ? `<span class="chip">${esc(recipe.type)}</span>` : ''}</div>
+      <div class="title-row">
+        <h1>${esc(recipe.title)}</h1>
+        ${recipe.rarity ? `<span class="rarity" title="${esc(RARITY[recipe.rarity] || 'Редкость')}">${esc(recipe.rarity)}</span>` : ''}
+      </div>
+      <div class="meta" data-craft-meta>${meta}</div>
+      ${recipe.excluded ? '<div class="excluded-banner">⦸ Рецепт исключён из расчётов — он остаётся в списке рецептов.</div>' : ''}
+      <div class="craft-bar">
+        <label class="craft-field">
+          <span class="craft-label">Количество</span>
+          <span class="craft-input">
+            <input id="craftQty" type="number" inputmode="numeric" min="1" max="9999" step="1" value="${normalizeQty(recipe.qty)}" aria-label="Сколько изделий создать">
+            <span class="craft-unit">шт.</span>
+          </span>
+        </label>
+        <label class="craft-field" title="Бонус меняет расход состава: −25% = ×0,75, +25% = ×1,25">
+          <span class="craft-label">Бонус создания</span>
+          <span class="craft-input">
+            <input id="craftBonus" type="number" inputmode="numeric" min="${CRAFT_BONUS_MIN}" max="${CRAFT_BONUS_MAX}" step="5" value="${normalizeBonus(recipe.bonus)}" aria-label="Бонус создания в процентах">
+            <span class="craft-unit">%</span>
+          </span>
+        </label>
+        <div class="craft-presets" role="group" aria-label="Быстрый бонус создания">
+          <button class="craft-chip" type="button" data-bonus="-25">−25%</button>
+          <button class="craft-chip" type="button" data-bonus="0">0%</button>
+          <button class="craft-chip" type="button" data-bonus="25">+25%</button>
+        </div>
+        <div class="craft-calc" data-craft-calc>${craftCalcHTML(recipe, s.total)}</div>
+      </div>
+    </div>
+    <div class="big-progress${s.ready ? ' ready' : ''}">
+      <div class="bp-top"><span class="bp-label">Собрано</span><span class="bp-val"><b data-got>${fmt(s.got)}</b> / <span data-total>${fmt(s.total)}</span> · <span data-pct>${s.pct}%</span></span></div>
+      <div class="bp-bar"><i data-bpbar style="width:${s.pct}%"></i></div>
+      <div class="ready-banner">✓ Всё собрано — можно создавать</div>
+    </div>
+    <div class="actions">
+      <button class="btn primary" type="button" data-act="all"${s.ready ? ' disabled' : ''}>Собрать всё</button>
+      <button class="btn ghost" type="button" data-act="reset">Сбросить</button>
+      <button class="btn ghost" type="button" data-act="copy">Копировать</button>
+      <button class="btn ghost${recipe.inSummary ? ' sum-on' : ''}" type="button" data-act="sumtoggle" aria-pressed="${recipe.inSummary ? 'true' : 'false'}" title="Добавить рецепт в общую сводку ресурсов">${recipe.inSummary ? '★ В сводке' : '☆ В сводку'}</button>
+      <button class="btn ghost${recipe.excluded ? ' excl-on' : ''}" type="button" data-act="excltoggle" aria-pressed="${recipe.excluded ? 'true' : 'false'}" title="Исключить рецепт из всех расчётов, не удаляя его">${recipe.excluded ? '↩ Вернуть в расчёты' : '⦸ Исключить из расчётов'}</button>
+      <button class="btn ghost" type="button" data-act="edit">Изменить</button>
+      <button class="btn danger" type="button" data-act="del">Удалить</button>
+    </div>
+    <h2>Ресурсы <span class="count" data-pos>${s.doneRows} / ${s.rows}</span></h2>
+    <div class="ing-card">${etherRow}${itemRows || '<div class="no-items">В рецепте нет ингредиентов.</div>'}</div>
+    <p class="meta" style="margin-top:14px">Количество ресурсов — общий запас инвентаря: один ввод учитывается во всех рецептах. Отметки сохраняются автоматически. Для резервной копии используйте «Экспорт».</p>`;
+  document.title = `${recipe.num} · ${recipe.title} — Чек-лист`;
+}
+
+function emptyHTML() {
+  return `<div class="empty">
+    <div class="empty-art" aria-hidden="true">☑</div>
+    <h1>Рецепты под рукой</h1>
+    <p>Вставьте рецепты из игры — приложение разберёт состав, а вы будете отмечать, сколько ресурсов уже собрано.</p>
+    <div class="empty-actions">
+      <button class="btn primary" type="button" data-act="add">＋ Добавить рецепты</button>
+      <button class="btn ghost" type="button" data-act="demo">Загрузить пример</button>
+    </div>
+    <pre class="format-hint">Рецепт 484. [Inst] Набор земледельца I [Д]
+:efir: Эфир: 0
+:Leaf_Coin:[Res] Эссенция эфира (Дерево) (30)
+:Leaf_Coin:[Core] Ядро существа (Дерево) (3)
+:Leaf_Coin:[Meat] Жесткая вырезка дичи (4)</pre>
+    <p class="empty-note">Данные хранятся только в этом браузере: они не уходят в сеть. Регулярно делайте экспорт для резервной копии.</p>
+  </div>`;
+}
+
+function refreshProgress(recipe) {
+  if (detail.dataset.recipeId !== recipe.id) return;
+  const s = stats(recipe);
+  const set = (sel, value) => {
+    const el = detail.querySelector(sel);
+    if (el) el.textContent = value;
+  };
+  set('[data-got]', fmt(s.got));
+  set('[data-total]', fmt(s.total));
+  set('[data-pct]', `${s.pct}%`);
+  set('[data-pos]', `${s.doneRows} / ${s.rows}`);
+  const metaEl = detail.querySelector('[data-craft-meta]');
+  if (metaEl) metaEl.innerHTML = craftMetaText(recipe, s);
+  const bar = detail.querySelector('[data-bpbar]');
+  if (bar) bar.style.width = `${s.pct}%`;
+  const big = detail.querySelector('.big-progress');
+  if (big) big.classList.toggle('ready', s.ready);
+  const allBtn = detail.querySelector('[data-act="all"]');
+  if (allBtn) allBtn.disabled = s.ready;
+
+  $$('.row', detail).forEach((row) => {
+    const kind = row.dataset.kind;
+    const item = kind === 'ether'
+      ? { cat: 'Ether', name: 'Эфир', need: recipe.ether }
+      : recipe.items[Number(row.dataset.idx)];
+    if (!item) return;
+    const need = effectiveNeed(recipe, item.need);
+    const have = invAmount(itemKey(item));
+    const done = need > 0 && have >= need;
+    row.classList.toggle('done', done);
+    const rowBar = row.querySelector('.row-bar i');
+    if (rowBar) rowBar.style.width = `${pct(have, need)}%`;
+    const sub = row.querySelector('.row-sub span:last-child');
+    if (sub) sub.textContent = `${fmt(have)} / ${fmt(need)}`;
+    const input = row.querySelector('.got');
+    if (input) {
+      if (document.activeElement !== input) input.value = have;
+      input.max = MAX_RESOURCE;
+    }
+    const needEl = row.querySelector('.need');
+    if (needEl) {
+      needEl.textContent = `/ ${fmt(need)}`;
+      if (need !== item.need) needEl.title = `Базово: ${fmt(item.need)}`;
+      else needEl.removeAttribute('title');
+    }
+    const all = row.querySelector('.mini.all');
+    if (all) all.classList.toggle('on', done);
+  });
+
+  const calc = detail.querySelector('[data-craft-calc]');
+  if (calc) calc.innerHTML = craftCalcHTML(recipe, s.total);
+  const sumBtn = detail.querySelector('[data-act="sumtoggle"]');
+  if (sumBtn) {
+    sumBtn.classList.toggle('sum-on', recipe.inSummary);
+    sumBtn.setAttribute('aria-pressed', recipe.inSummary ? 'true' : 'false');
+    sumBtn.textContent = recipe.inSummary ? '★ В сводке' : '☆ В сводку';
+  }
+}
+
+function applyCraftSettings(recipe) {
+  recipe.qty = normalizeQty(recipe.qty);
+  recipe.bonus = normalizeBonus(recipe.bonus);
+  syncRecipeFromInventory(recipe);
+}
+
+function afterInventoryChange() {
+  saveState();
+  if (state.view === 'recipes') {
+    const recipe = selectedRecipe();
+    if (recipe) refreshProgress(recipe);
+  } else if (state.view === 'inventory') {
+    refreshInventory();
+  } else if (state.view === 'summary') {
+    refreshSummary();
+  }
+  renderList();
+}
+
+function setGot(recipe, kind, idx, value) {
+  const item = kind === 'ether'
+    ? { cat: 'Ether', name: 'Эфир' }
+    : recipe.items[idx];
+  if (!item) return;
+  setInvAmount(itemKey(item), value);
+  syncAllFromInventory();
+  afterInventoryChange();
+}
+
+function selectRecipe(id) {
+  state.view = 'recipes';
+  state.selectedId = id;
+  saveState();
+  ensureSelection();
+  updateViewUI();
+  renderList();
+  renderDetail();
+  syncHash();
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+  closeSidebar();
+}
+
+function syncHash() {
+  try {
+    if (state.view === 'summary' || state.view === 'inventory') {
+      history.replaceState(null, '', `#${state.view}`);
+      return;
+    }
+    const recipe = selectedRecipe();
+    if (recipe) history.replaceState(null, '', `#${recipe.num}`);
+    else history.replaceState(null, '', location.pathname + location.search);
+  } catch (err) { /* file:// может запретить */ }
+}
+
+function updateViewUI() {
+  $$('.view-tab').forEach((tab) => {
+    const active = tab.dataset.view === state.view;
+    tab.setAttribute('aria-selected', active ? 'true' : 'false');
+    tab.tabIndex = active ? 0 : -1;
+  });
+}
+
+function renderCurrent() {
+  if (state.view === 'summary') renderSummary();
+  else if (state.view === 'inventory') renderInventory();
+  else renderDetail();
+}
+
+function setView(view) {
+  state.view = ['recipes', 'summary', 'inventory'].includes(view) ? view : 'recipes';
+  saveState();
+  updateViewUI();
+  renderList();
+  renderCurrent();
+  syncHash();
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+  closeSidebar();
+}
+
+/* ---------- Сводка ресурсов ---------- */
+const SUMMARY_CAT_ORDER = ['Ether', 'Res', 'Core', 'Ore', 'Wood', 'Herb', 'Meat', 'Fish', 'Cloth', 'Other'];
+const summaryExpanded = new Set();
+let sumComposing = false;
+let invComposing = false;
+
+function countedRecipes() {
+  return state.recipes.filter((recipe) => !recipe.excluded);
+}
+
+function summaryScopeCounts() {
+  const list = countedRecipes();
+  return {
+    all: list.length,
+    active: list.filter((recipe) => !stats(recipe).ready).length,
+    selected: list.filter((recipe) => recipe.inSummary).length
+  };
+}
+
+function summaryRecipes() {
+  let list = countedRecipes();
+  if (state.summaryScope === 'active') list = list.filter((recipe) => !stats(recipe).ready);
+  else if (state.summaryScope === 'selected') list = list.filter((recipe) => recipe.inSummary);
+  return list.sort((a, b) => a.num - b.num || a.title.localeCompare(b.title, 'ru'));
+}
+
+function aggregateResources(recipes) {
+  const map = new Map();
+  const add = (recipe, item) => {
+    const cat = CATS[item.cat] ? item.cat : 'Other';
+    const key = itemKey(item);
+    const atlasEntry = CK.atlasEntryForItem ? CK.atlasEntryForItem(item) : null;
+    const rarity = atlasEntry ? atlasEntry.rarity : itemRarity(item);
+    let entry = map.get(key);
+    if (!entry) {
+      entry = { key, name: item.name, cat, rarity, need: 0, got: 0, recipes: [] };
+      map.set(key, entry);
+    } else if (!entry.rarity) {
+      entry.rarity = rarity;
+    }
+    const need = effectiveNeed(recipe, item.need);
+    const have = invAmount(key);
+    entry.need += need;
+    entry.got = have;
+    entry.recipes.push({ recipe, need, have });
+  };
+  recipes.forEach((recipe) => {
+    if (recipe.ether > 0) {
+      add(recipe, { name: 'Эфир', cat: 'Ether', need: recipe.ether, got: recipe.etherGot });
+    }
+    recipe.items.forEach((item) => add(recipe, item));
+  });
+  return [...map.values()].sort((a, b) => {
+    const ca = SUMMARY_CAT_ORDER.indexOf(a.cat);
+    const cb = SUMMARY_CAT_ORDER.indexOf(b.cat);
+    return (ca === -1 ? 99 : ca) - (cb === -1 ? 99 : cb) || a.name.localeCompare(b.name, 'ru');
+  });
+}
+
+function summaryEntryHTML(entry) {
+  const info = catInfo(entry.cat);
+  const parts = splitName(entry.name);
+  const done = entry.need > 0 && entry.got >= entry.need;
+  const expanded = summaryExpanded.has(entry.key);
+  const remaining = Math.max(0, entry.need - entry.got);
+  const sub = done
+    ? 'собрано полностью'
+    : `собрано ${fmt(entry.got)} из ${fmt(entry.need)} · осталось ${fmt(remaining)}`;
+  const count = entry.recipes.length;
+  const recipesLabel = count > 1
+    ? `<span class="soft">в ${count} ${plural(count, 'рецепте', 'рецептах', 'рецептах')}</span>`
+    : '';
+  const partsHTML = entry.recipes.map((part) => {
+    const partDone = part.need === 0 || part.have >= part.need;
+    const qty = normalizeQty(part.recipe.qty);
+    const bonus = normalizeBonus(part.recipe.bonus);
+    const craft = qty !== 1 || bonus !== 0
+      ? `<span class="sum-part-craft" title="Количество и бонус создания">${qty !== 1 ? `×${fmt(qty)}` : ''}${qty !== 1 && bonus !== 0 ? ' · ' : ''}${bonus !== 0 ? formatBonus(bonus) : ''}</span>`
+      : '';
+    return `<div class="sum-part" data-need="${part.need}">
+      <button class="sum-part-name" type="button" data-recipe="${esc(part.recipe.id)}" title="Открыть рецепт ${esc(part.recipe.num)}">${esc(part.recipe.num)} · ${esc(part.recipe.title)}</button>
+      ${craft}
+      <span class="sum-part-num${partDone ? ' done' : ''}">${fmt(part.have)} / ${fmt(part.need)}</span>
+    </div>`;
+  }).join('');
+
+  return `<div class="sum-item${done ? ' done' : ''}${expanded ? ' open' : ''}" data-key="${esc(entry.key)}" data-need="${entry.need}">
+    <div class="sum-row">
+      <button class="sum-exp" type="button" data-act="sumexp" data-key="${esc(entry.key)}" aria-expanded="${expanded ? 'true' : 'false'}" aria-label="Показать разбивку по рецептам">
+        <span class="cat-icon" style="--cat:${info.color}">${catIcon(entry.cat)}</span>
+        <span class="sum-main">
+          <span class="sum-name">${esc(parts.base)}${parts.note ? `<span class="soft">${esc(parts.note)}</span>` : ''}${entry.rarity ? rarityBadgeHTML(entry.rarity) : ''}${recipesLabel}</span>
+          <span class="sum-sub">${esc(sub)}</span>
+          <span class="sum-bar"><i style="width:${pct(entry.got, entry.need)}%"></i></span>
+        </span>
+      </button>
+      <div class="sum-edit">
+        <input class="sum-got" type="number" inputmode="numeric" min="0" max="${MAX_RESOURCE}" value="${entry.got}" data-key="${esc(entry.key)}" aria-label="В инвентаре: ${esc(parts.base)}">
+        <span class="sum-nums"><b>${fmt(entry.got)}</b> / ${fmt(entry.need)}</span>
+        <button class="sum-caret" type="button" data-act="sumexp" data-key="${esc(entry.key)}" aria-expanded="${expanded ? 'true' : 'false'}" aria-label="Развернуть или свернуть разбивку">▾</button>
+      </div>
+    </div>
+    ${expanded ? `<div class="sum-parts">${partsHTML}</div>` : ''}
+  </div>`;
+}
+
+function summaryEmptyHTML(title, text, actions) {
+  return `<div class="sum-empty">
+    <h2>${title}</h2>
+    <p>${text}</p>
+    <div class="sum-empty-actions">${actions}</div>
+  </div>`;
+}
+
+function filterSummaryEntries(entries, query, hideDone) {
+  let list = entries;
+  const q = String(query || '').trim().toLowerCase();
+  if (q) {
+    list = list.filter((entry) => {
+      const hay = [
+        entry.name,
+        catInfo(entry.cat).label,
+        rarityLabel(entry.rarity),
+        ...entry.recipes.map((part) => `${part.recipe.num} ${part.recipe.title}`)
+      ].join(' ').toLowerCase();
+      return hay.includes(q);
+    });
+  }
+  if (hideDone) list = list.filter((entry) => entry.need > 0 && entry.got < entry.need);
+  return list;
+}
+
+function renderSummary() {
+  const active = document.activeElement;
+  const keepFocus = active && active.id === 'sumSearch';
+  const caret = keepFocus ? active.selectionStart : null;
+
+  detail.dataset.recipeId = '';
+  document.title = 'Сводка ресурсов — Чек-лист';
+
+  const counts = summaryScopeCounts();
+  const recipes = summaryRecipes();
+  const entries = filterSummaryEntries(aggregateResources(recipes), state.sumQuery, state.summaryHideDone);
+
+  const totals = entries.reduce((acc, entry) => {
+    acc.need += entry.need;
+    acc.got += entry.got;
+    return acc;
+  }, { need: 0, got: 0 });
+  const nums = [
+    `${recipes.length} ${plural(recipes.length, 'рецепт', 'рецепта', 'рецептов')}`,
+    `${entries.length} ${plural(entries.length, 'ресурс', 'ресурса', 'ресурсов')}`
+  ];
+  if (totals.need) nums.push(`${fmt(totals.got)} / ${fmt(totals.need)} · ${pct(totals.got, totals.need)}%`);
+
+  const header = `<div class="detail-head summary-head">
+      <div class="kicker"><span>Сводка ресурсов</span></div>
+      <div class="title-row"><h1>Что нужно собрать</h1></div>
+      <div class="meta" data-sum-meta>${nums.map(esc).join(' · ')}</div>
+      <div class="sum-controls">
+        <div class="search-box sum-search">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="M16.5 16.5 21 21"></path></svg>
+          <input id="sumSearch" type="search" placeholder="Поиск ресурса или рецепта…" autocomplete="off" spellcheck="false" value="${esc(state.sumQuery)}">
+        </div>
+        <div class="sum-scope" role="group" aria-label="Какие рецепты учитывать">
+          <button type="button" data-scope="all" aria-pressed="${state.summaryScope === 'all'}">Все <span>${counts.all}</span></button>
+          <button type="button" data-scope="active" aria-pressed="${state.summaryScope === 'active'}">В работе <span>${counts.active}</span></button>
+          <button type="button" data-scope="selected" aria-pressed="${state.summaryScope === 'selected'}">В сводке <span>${counts.selected}</span></button>
+        </div>
+        <label class="sum-check"><input id="sumHideDone" type="checkbox"${state.summaryHideDone ? ' checked' : ''}> Скрыть собранное</label>
+      </div>
+      <div class="sum-tools">
+        <span class="sum-hint">${state.summaryScope === 'selected'
+          ? 'Учитываются только рецепты, отмеченные «В сводку». Количество можно менять прямо в строке.'
+          : 'Количество можно менять прямо в строке — оно применится во всех рецептах.'}</span>
+        <span class="spacer"></span>
+        <button class="btn ghost small" type="button" data-act="copyres"${entries.length ? '' : ' disabled'} title="Скопировать видимый список ресурсов с количествами">Копировать список</button>
+        ${state.summaryScope === 'selected'
+          ? `<button class="btn ghost small" type="button" data-act="sumpickall">Добавить все</button><button class="btn ghost small" type="button" data-act="sumpicknone"${counts.selected ? '' : ' disabled'}>Очистить</button>`
+          : ''}
+      </div>
+    </div>`;
+
+  let body;
+  if (!state.recipes.length) {
+    body = summaryEmptyHTML(
+      'Пока нет рецептов',
+      'Добавьте рецепты — и сводка покажет, сколько каждого ресурса нужно собрать суммарно.',
+      '<button class="btn primary" type="button" data-act="add">＋ Добавить рецепты</button>'
+    );
+  } else if (!countedRecipes().length) {
+    body = summaryEmptyHTML(
+      'Все рецепты исключены',
+      'Рецепты остались в списке, но не участвуют в расчётах. Верните их, чтобы увидеть сводку.',
+      '<button class="btn primary" type="button" data-act="inclall">Включить все рецепты</button>'
+    );
+  } else if (!recipes.length) {
+    if (state.summaryScope === 'selected') {
+      body = summaryEmptyHTML(
+        'В сводке пока пусто',
+        'Откройте рецепт и нажмите «☆ В сводку» — он попадёт в общий подсчёт. Или добавьте сразу все рецепты.',
+        '<button class="btn primary" type="button" data-act="sumpickall">Добавить все рецепты</button><button class="btn ghost" type="button" data-act="sumshowall">Показать все</button>'
+      );
+    } else {
+      body = summaryEmptyHTML(
+        'Нет рецептов в работе',
+        'В этом фильтре не осталось неготовых рецептов. Покажите все рецепты, чтобы увидеть полную сводку.',
+        '<button class="btn primary" type="button" data-act="sumshowall">Показать все рецепты</button>'
+      );
+    }
+  } else if (!entries.length) {
+    body = summaryEmptyHTML(
+      'Ничего не найдено',
+      'Запрос или фильтр «Скрыть собранное» скрыли все ресурсы. Измените условия.',
+      '<button class="btn ghost" type="button" data-act="sumresetfilters">Сбросить фильтры</button>'
+    );
+  } else {
+    const groups = [];
+    entries.forEach((entry) => {
+      const group = groups.find((item) => item.cat === entry.cat);
+      if (group) group.items.push(entry);
+      else groups.push({ cat: entry.cat, items: [entry] });
+    });
+    body = groups.map((group) => {
+      const info = catInfo(group.cat);
+      return `<section class="sum-group">
+        <h2 class="sum-group-head"><span class="cat-icon" style="--cat:${info.color}">${catIcon(group.cat)}</span>${esc(info.label)}<span class="count">${group.items.length}</span></h2>
+        <div class="sum-card">${group.items.map(summaryEntryHTML).join('')}</div>
+      </section>`;
+    }).join('');
+  }
+
+  detail.innerHTML = header + body;
+
+  if (keepFocus) {
+    const input = $('#sumSearch', detail);
+    if (input) {
+      input.focus();
+      if (caret != null) {
+        try { input.setSelectionRange(caret, caret); } catch (err) { /* ignore */ }
+      }
+    }
+  }
+}
+
+function refreshSummary() {
+  if (state.view !== 'summary') return;
+  $$('.sum-item', detail).forEach((item) => {
+    const key = item.dataset.key;
+    const need = Number(item.dataset.need) || 0;
+    const have = invAmount(key);
+    const done = need === 0 || have >= need;
+    const remaining = Math.max(0, need - have);
+    item.classList.toggle('done', done);
+    const sub = item.querySelector('.sum-sub');
+    if (sub) {
+      sub.textContent = done
+        ? (need === 0 ? 'не требуется' : 'собрано полностью')
+        : `собрано ${fmt(have)} из ${fmt(need)} · осталось ${fmt(remaining)}`;
+    }
+    const bar = item.querySelector('.sum-bar i');
+    if (bar) bar.style.width = `${pct(have, need)}%`;
+    const nums = item.querySelector('.sum-nums');
+    if (nums) nums.innerHTML = `<b>${fmt(have)}</b> / ${fmt(need)}`;
+    const input = item.querySelector('.sum-got');
+    if (input) {
+      if (document.activeElement !== input) input.value = have;
+      input.max = MAX_RESOURCE;
+    }
+    $$('.sum-part', item).forEach((part) => {
+      const partNeed = Number(part.dataset.need) || 0;
+      const partDone = partNeed === 0 || have >= partNeed;
+      const num = part.querySelector('.sum-part-num');
+      if (num) {
+        num.textContent = `${fmt(have)} / ${fmt(partNeed)}`;
+        num.classList.toggle('done', partDone);
+      }
+    });
+  });
+  const meta = $('[data-sum-meta]', detail);
+  if (meta) {
+    const items = $$('.sum-item', detail);
+    const need = items.reduce((sum, item) => sum + (Number(item.dataset.need) || 0), 0);
+    const have = items.reduce((sum, item) => sum + invAmount(item.dataset.key), 0);
+    const recipes = summaryScopeCounts()[state.summaryScope] || 0;
+    const nums = [
+      `${recipes} ${plural(recipes, 'рецепт', 'рецепта', 'рецептов')}`,
+      `${items.length} ${plural(items.length, 'ресурс', 'ресурса', 'ресурсов')}`
+    ];
+    if (need) nums.push(`${fmt(have)} / ${fmt(need)} · ${pct(have, need)}%`);
+    meta.textContent = nums.join(' · ');
+  }
+}
+
+const INVENTORY_OUTSIDE = 'Вне атласа';
+
+const INVENTORY_ACTIVITY_ICONS = {
+  'Охота': 'Meat',
+  'Собирательство': 'Herb',
+  'Добыча руды': 'Ore',
+  'Рыбалка': 'Fish',
+  'Пустые печати и символы': 'Res',
+  'Ядра существ': 'Core',
+  'Вне атласа': 'Other'
+};
+
+function inventoryActivityRank(activity) {
+  const order = CK.ATLAS_ACTIVITIES || [];
+  const index = order.indexOf(activity);
+  return index === -1 ? 99 : index;
+}
+
+function inventoryRarityRank(rarity) {
+  const order = CK.ATLAS_RARITY_ORDER || [];
+  const index = order.indexOf(rarity);
+  return index === -1 ? 99 : index;
+}
+
+function sortInventoryEntries(entries) {
+  return entries.slice().sort((a, b) => (
+    inventoryActivityRank(a.activity) - inventoryActivityRank(b.activity)
+    || a.name.localeCompare(b.name, 'ru')
+    || inventoryRarityRank(a.rarity) - inventoryRarityRank(b.rarity)
+  ));
+}
+
+function inventoryEntries(recipes) {
+  const aggregated = aggregateResources(recipes);
+  const byKey = new Map();
+  aggregated.forEach((entry) => byKey.set(entry.key, entry));
+  const used = new Set();
+  const entries = (CK.ATLAS || []).map((atlas) => {
+    const agg = byKey.get(atlas.key) || null;
+    if (agg) used.add(atlas.key);
+    return {
+      key: atlas.key,
+      name: atlas.name,
+      rarity: atlas.rarity,
+      rarityWord: atlas.rarityWord,
+      cat: agg ? agg.cat : atlas.cat,
+      activity: atlas.activity,
+      locations: atlas.locations || [],
+      allLocations: !!atlas.allLocations,
+      chance: atlas.chance || '',
+      upto: atlas.upto || '',
+      stock: atlas.stock || '',
+      need: agg ? agg.need : 0,
+      recipes: agg ? agg.recipes : [],
+      inAtlas: true
+    };
+  });
+  aggregated.forEach((agg) => {
+    if (used.has(agg.key) || !(agg.need > 0)) return;
+    entries.push({
+      key: agg.key,
+      name: agg.name,
+      rarity: agg.rarity || '',
+      rarityWord: RARITY[agg.rarity] || '',
+      cat: agg.cat,
+      activity: INVENTORY_OUTSIDE,
+      locations: [],
+      allLocations: false,
+      chance: '',
+      upto: '',
+      stock: '',
+      need: agg.need,
+      recipes: agg.recipes,
+      inAtlas: false
+    });
+  });
+  return entries;
+}
+
+function invRarityOrder() {
+  return CK.ATLAS_RARITY_ORDER || Object.keys(RARITY);
+}
+
+function filterInventoryEntries(entries) {
+  const query = state.invQuery.trim().toLowerCase();
+  const activity = state.invActivity;
+  const rarities = state.invRarity;
+  const locations = state.invLocation;
+  return entries.filter((entry) => {
+    if (activity && entry.activity !== activity) return false;
+    if (rarities.length && !rarities.includes(entry.rarity)) return false;
+    if (locations.length && !(entry.allLocations || locations.some((loc) => entry.locations.includes(loc)))) return false;
+    if (state.invHideEnough) {
+      const have = invAmount(entry.key);
+      if (!(entry.need > 0 && have < entry.need)) return false;
+    }
+    if (query) {
+      const hay = [
+        entry.name,
+        entry.activity,
+        entry.rarity || '',
+        entry.rarityWord || '',
+        catInfo(entry.cat).label,
+        entry.allLocations ? CK.ATLAS_ALL_LOCATIONS || 'Все локации' : '',
+        ...entry.locations,
+        ...entry.recipes.map((part) => `${part.recipe.num} ${part.recipe.title}`)
+      ].join(' ').toLowerCase();
+      if (!hay.includes(query)) return false;
+    }
+    return true;
+  });
+}
+
+function inventoryStatusText(need, have) {
+  if (need === 0) return 'Не требуется';
+  return have >= need ? 'достаточно' : `ещё нужно ${fmt(Math.max(0, need - have))}`;
+}
+
+function inventoryRecipesHTML(entry) {
+  const parts = entry.recipes.filter((part) => part.need > 0);
+  if (!parts.length) return '';
+  return `<div class="inv-recipes"><span class="inv-recipes-label">Нужно в рецептах:</span>${parts.map((part) => (
+    `<button class="inv-recipe" type="button" data-recipe="${esc(part.recipe.id)}" title="Открыть рецепт ${esc(part.recipe.num)}">
+      <span class="inv-recipe-id">${esc(part.recipe.num)}</span>
+      <span class="inv-recipe-title">${esc(part.recipe.title)}</span>
+      <span class="inv-recipe-need">${fmt(part.need)} шт.</span>
+    </button>`
+  )).join('')}</div>`;
+}
+
+function inventoryEntryHTML(entry, activeLocations) {
+  const iconCat = INVENTORY_ACTIVITY_ICONS[entry.activity] || 'Other';
+  const info = catInfo(iconCat);
+  const have = invAmount(entry.key);
+  const need = entry.need;
+  const done = need > 0 && have >= need;
+  const activeLocs = Array.isArray(activeLocations)
+    ? activeLocations
+    : (activeLocations ? [activeLocations] : []);
+  let where;
+  if (entry.allLocations) {
+    where = '<span class="inv-loc-all">Все локации</span>';
+  } else if (entry.locations.length) {
+    where = `<span class="inv-locs">${entry.locations.map((place) => (
+      activeLocs.includes(place) ? `<span class="inv-loc-hit">${esc(place)}</span>` : esc(place)
+    )).join(', ')}</span>`;
+  } else {
+    where = '<span class="inv-locs">нет данных в атласе</span>';
+  }
+  const stats = [`<span class="inv-tag">${esc(entry.activity)}</span>`];
+  if (entry.inAtlas) {
+    stats.push(`<span>Редкость: ${esc(entry.rarityWord)}</span>`);
+    if (entry.chance) stats.push(`<span>Шанс: ${esc(entry.chance)}</span>`);
+    if (entry.upto) stats.push(`<span>До: ${esc(entry.upto)} шт.</span>`);
+    if (entry.stock) stats.push(`<span>Запас: ${esc(entry.stock)}</span>`);
+  }
+  const nums = need === 0
+    ? `<b>${fmt(have)}</b> в запасе`
+    : `<b>${fmt(have)}</b> / ${fmt(need)}`;
+  return `<div class="inv-row${done ? ' done' : ''}" data-key="${esc(entry.key)}" data-need="${need}">
+    <span class="cat-icon" style="--cat:${info.color}" title="${esc(entry.activity)}">${catIcon(iconCat)}</span>
+    <div class="inv-main">
+      <div class="inv-name">${esc(entry.name)}${entry.rarity ? ` ${rarityBadgeHTML(entry.rarity)}` : ''}</div>
+      <div class="inv-where"><span class="inv-where-label">Где искать:</span> ${where}</div>
+      <div class="inv-stats">${stats.join('')}</div>
+      <div class="inv-sub">${esc(inventoryStatusText(need, have))}</div>
+      ${need > 0 ? `<div class="inv-bar"><i style="width:${pct(have, need)}%"></i></div>` : ''}
+      ${inventoryRecipesHTML(entry)}
+    </div>
+    <div class="inv-counter">
+      <input class="inv-got" type="number" inputmode="numeric" min="0" max="${MAX_RESOURCE}" value="${have}" data-key="${esc(entry.key)}" aria-label="В запасе: ${esc(entry.name)}">
+      <span class="inv-nums${need === 0 ? ' inv-nums-free' : ''}">${nums}</span>
+    </div>
+  </div>`;
+}
+
+function inventoryGroupHTML(title, iconCat, items, activeLocations) {
+  const info = catInfo(iconCat);
+  return `<section class="sum-group">
+    <h2 class="sum-group-head"><span class="cat-icon" style="--cat:${info.color}">${catIcon(iconCat)}</span>${esc(title)}<span class="count">${items.length}</span></h2>
+    <div class="sum-card">${items.map((entry) => inventoryEntryHTML(entry, activeLocations)).join('')}</div>
+  </section>`;
+}
+
+function inventoryMetaText(recipesCount, entriesCount, totalCount, need, got) {
+  return [
+    `${recipesCount} ${plural(recipesCount, 'рецепт', 'рецепта', 'рецептов')}`,
+    `${entriesCount} ${plural(entriesCount, 'ресурс', 'ресурса', 'ресурсов')}${entriesCount !== totalCount ? ` из ${fmt(totalCount)}` : ''}`,
+    `нужно ${fmt(need)} · есть ${fmt(got)}`
+  ].join(' · ');
+}
+
+function renderInventory() {
+  const active = document.activeElement;
+  const activeInside = !!(active && detail.contains(active));
+  const activeId = activeInside && active.id ? active.id : '';
+  const focusKey = activeInside && active.dataset ? (active.dataset.invFocus || '') : '';
+  const keepFocus = activeId === 'invSearch';
+  const caret = keepFocus ? active.selectionStart : null;
+  const prevPanelList = detail.querySelector('.inv-multi-list');
+  const panelScroll = prevPanelList ? prevPanelList.scrollTop : 0;
+
+  detail.dataset.recipeId = '';
+  document.title = 'Инвентарь — Чек-лист';
+
+  const recipes = countedRecipes();
+  const allEntries = inventoryEntries(recipes);
+  const entries = filterInventoryEntries(allEntries);
+  const totalNeed = entries.reduce((sum, entry) => sum + entry.need, 0);
+  const totalGot = entries.reduce((sum, entry) => sum + Math.min(invAmount(entry.key), entry.need), 0);
+  const metaText = inventoryMetaText(recipes.length, entries.length, allEntries.length, totalNeed, totalGot);
+
+  const rarities = state.invRarity;
+  const locations = state.invLocation;
+  const rarityColors = CK.RARITY_COLORS || {};
+  const allLocations = CK.ATLAS_LOCATIONS || [];
+
+  const activityOptions = ['<option value="">Все занятия</option>'].concat(
+    (CK.ATLAS_ACTIVITIES || []).map((activity) => `<option value="${esc(activity)}"${activity === state.invActivity ? ' selected' : ''}>${esc(activity)}</option>`)
+  ).join('');
+  const rarityChips = invRarityOrder().map((code) => {
+    const on = rarities.includes(code);
+    const color = rarityColors[code] || '';
+    return `<button class="inv-chip${on ? ' on' : ''}" type="button" data-inv-rarity="${esc(code)}" data-inv-focus="rarity-${esc(code)}" aria-pressed="${on}" title="${esc(RARITY[code] || code)}"${color ? ` style="--rc:${esc(color)}"` : ''}><b>${esc(code)}</b><span>${esc(RARITY[code] || '')}</span></button>`;
+  }).join('');
+  let locButtonText;
+  if (!locations.length) locButtonText = 'Любая локация';
+  else if (locations.length === 1) locButtonText = locations[0];
+  else locButtonText = `${locations.length} ${plural(locations.length, 'локация', 'локации', 'локаций')}`;
+  const locButtonTitle = locations.length ? `Выбрано: ${locations.join(', ')}` : 'Локации не выбраны — показать все';
+  const locOptions = allLocations.map((place, index) => {
+    const on = locations.includes(place);
+    return `<label class="inv-multi-opt"><input type="checkbox" id="invLoc${index}" data-inv-loc="${esc(place)}" data-inv-focus="loc-${index}"${on ? ' checked' : ''}><span>${esc(place)}</span></label>`;
+  }).join('');
+
+  const header = `<div class="detail-head inventory-head">
+      <div class="kicker"><span>Инвентарь</span></div>
+      <div class="title-row"><h1>Ресурсы и места добычи</h1></div>
+      <div class="meta" data-inv-meta data-inv-total="${allEntries.length}">${esc(metaText)}</div>
+      <div class="sum-controls">
+        <div class="search-box sum-search">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="M16.5 16.5 21 21"></path></svg>
+          <input id="invSearch" type="search" placeholder="Поиск: ресурс, локация, занятие, рецепт…" autocomplete="off" spellcheck="false" value="${esc(state.invQuery)}">
+        </div>
+        <label class="sum-check"><input id="invHideEnough" type="checkbox"${state.invHideEnough ? ' checked' : ''}> Скрыть с достаточным количеством</label>
+      </div>
+      <div class="inv-filters">
+        <select id="invActivity" class="inv-filter" aria-label="Фильтр по занятию" title="Занятие">${activityOptions}</select>
+        <div class="inv-chips" role="group" aria-label="Фильтр по редкости" title="Можно выбрать несколько редкостей">
+          <span class="inv-filter-label">Редкость:</span>
+          ${rarityChips}
+        </div>
+        <div class="inv-multi${invLocOpen ? ' open' : ''}${locations.length ? ' has-sel' : ''}" data-inv-loc-wrap>
+          <button class="inv-filter inv-multi-btn" type="button" data-inv-loc-toggle data-inv-focus="loc-toggle" aria-haspopup="true" aria-expanded="${invLocOpen}" title="${esc(locButtonTitle)}">
+            <span class="inv-filter-label">Локации:</span>
+            <span class="inv-multi-value">${esc(locButtonText)}</span>
+            <span class="inv-multi-caret" aria-hidden="true">▾</span>
+          </button>
+          <div class="inv-multi-panel"${invLocOpen ? '' : ' hidden'} role="group" aria-label="Фильтр по локациям">
+            <div class="inv-multi-head">
+              <span>Можно выбрать несколько</span>
+              <button class="inv-multi-clear" type="button" data-inv-loc-clear${locations.length ? '' : ' disabled'}>Сбросить</button>
+            </div>
+            <div class="inv-multi-list">${locOptions}</div>
+          </div>
+        </div>
+        <button class="btn ghost small" type="button" data-act="invresetfilters" title="Сбросить все фильтры инвентаря">Сбросить</button>
+      </div>
+      <div class="sum-tools">
+        <span class="sum-hint">Запас общий для всех рецептов: количество вводится один раз. Ресурсы из атласа справочника можно пополнять даже без рецептов.</span>
+        <span class="spacer"></span>
+        <button class="btn ghost small" type="button" data-act="invclear">Обнулить запас</button>
+      </div>
+    </div>`;
+
+  let body;
+  if (!allEntries.length) {
+    body = summaryEmptyHTML(
+      'Нет данных о ресурсах',
+      'Не удалось прочитать атлас ресурсов из справочника. Пересоберите site-data.js.',
+      ''
+    );
+  } else if (!entries.length) {
+    body = summaryEmptyHTML(
+      'Ничего не найдено',
+      'Запрос или фильтры скрыли все ресурсы. Измените условия.',
+      '<button class="btn ghost" type="button" data-act="invresetfilters">Сбросить фильтры</button>'
+    );
+  } else if (locations.length) {
+    const single = locations.length === 1;
+    const hits = sortInventoryEntries(entries.filter((entry) => (
+      locations.some((loc) => entry.locations.includes(loc))
+    )));
+    const everywhere = sortInventoryEntries(entries.filter((entry) => (
+      entry.allLocations && !locations.some((loc) => entry.locations.includes(loc))
+    )));
+    const title = single ? `В локации «${locations[0]}»` : `В выбранных локациях (${locations.length})`;
+    body = [
+      hits.length ? inventoryGroupHTML(title, 'Ore', hits, locations) : '',
+      everywhere.length ? inventoryGroupHTML('Доступно во всех локациях', 'Other', everywhere, locations) : ''
+    ].join('');
+  } else {
+    const order = (CK.ATLAS_ACTIVITIES || []).concat([INVENTORY_OUTSIDE]);
+    body = order.map((activity) => {
+      const items = sortInventoryEntries(entries.filter((entry) => entry.activity === activity));
+      if (!items.length) return '';
+      return inventoryGroupHTML(activity, INVENTORY_ACTIVITY_ICONS[activity] || 'Other', items, '');
+    }).join('');
+  }
+
+  detail.innerHTML = header + body;
+
+  if (focusKey) {
+    const target = Array.prototype.slice.call(detail.querySelectorAll('[data-inv-focus]'))
+      .find((el) => el.dataset.invFocus === focusKey);
+    if (target) {
+      try { target.focus({ preventScroll: true }); } catch (err) { target.focus(); }
+    }
+  } else if (activeId) {
+    const target = document.getElementById(activeId);
+    if (target && detail.contains(target)) {
+      try { target.focus({ preventScroll: true }); } catch (err) { target.focus(); }
+      if (keepFocus && caret != null) {
+        try { target.setSelectionRange(caret, caret); } catch (err) { /* ignore */ }
+      }
+    }
+  }
+  if (invLocOpen) {
+    const nextPanelList = detail.querySelector('.inv-multi-list');
+    if (nextPanelList) nextPanelList.scrollTop = panelScroll;
+  }
+}
+
+function refreshInventory() {
+  if (state.view !== 'inventory') return;
+  $$('.inv-row', detail).forEach((row) => {
+    const key = row.dataset.key;
+    const need = Number(row.dataset.need) || 0;
+    const have = invAmount(key);
+    const done = need > 0 && have >= need;
+    row.classList.toggle('done', done);
+    const sub = row.querySelector('.inv-sub');
+    if (sub) sub.textContent = inventoryStatusText(need, have);
+    const bar = row.querySelector('.inv-bar i');
+    if (bar) bar.style.width = `${pct(have, need)}%`;
+    const nums = row.querySelector('.inv-nums');
+    if (nums) {
+      nums.innerHTML = need === 0 ? `<b>${fmt(have)}</b> в запасе` : `<b>${fmt(have)}</b> / ${fmt(need)}`;
+    }
+    const input = row.querySelector('.inv-got');
+    if (input) {
+      if (document.activeElement !== input) input.value = have;
+      input.max = MAX_RESOURCE;
+    }
+  });
+  const meta = $('[data-inv-meta]', detail);
+  if (meta) {
+    const rows = $$('.inv-row', detail);
+    let need = 0, got = 0;
+    rows.forEach((row) => {
+      const rowNeed = Number(row.dataset.need) || 0;
+      const rowHave = invAmount(row.dataset.key);
+      need += rowNeed;
+      got += Math.min(rowHave, rowNeed);
+    });
+    const total = Number(meta.dataset.invTotal) || rows.length;
+    const recipes = countedRecipes().length;
+    meta.textContent = inventoryMetaText(recipes, rows.length, total, need, got);
+  }
+}
+
+function renderAll() {
+  ensureSelection();
+  updateViewUI();
+  renderList();
+  renderCurrent();
+  syncHash();
+}
+
+function fallbackCopy(text) {
+  const area = document.createElement('textarea');
+  area.value = text;
+  area.style.position = 'fixed';
+  area.style.opacity = '0';
+  document.body.appendChild(area);
+  area.select();
+  try { document.execCommand('copy'); } catch (err) { console.warn(err); }
+  area.remove();
+}
+
+async function copyRecipe(recipe) {
+  const text = recipeToText(recipe);
+  try {
+    await navigator.clipboard.writeText(text);
+  } catch (err) {
+    fallbackCopy(text);
+  }
+  toast('Текст рецепта скопирован');
+}
+
+function summaryCopyText(entries) {
+  const groups = [];
+  entries.forEach((entry) => {
+    const group = groups.find((item) => item.cat === entry.cat);
+    if (group) group.items.push(entry);
+    else groups.push({ cat: entry.cat, items: [entry] });
+  });
+  return groups.map((group) => {
+    const lines = [`${catInfo(group.cat).label}:`];
+    group.items.forEach((entry) => {
+      const rarity = entry.rarity ? ` [${entry.rarity}]` : '';
+      const remaining = Math.max(0, entry.need - entry.got);
+      let amount;
+      if (remaining <= 0) amount = `собрано (${entry.need})`;
+      else if (entry.got > 0) amount = `${remaining} из ${entry.need} (осталось)`;
+      else amount = String(entry.need);
+      lines.push(`${entry.name}${rarity} — ${amount}`);
+    });
+    return lines.join('\n');
+  }).join('\n\n');
+}
+
+async function copySummaryResources() {
+  if (state.view !== 'summary') return;
+  const entries = filterSummaryEntries(aggregateResources(summaryRecipes()), state.sumQuery, state.summaryHideDone);
+  if (!entries.length) {
+    toast('В сводке нет ресурсов для копирования');
+    return;
+  }
+  const text = summaryCopyText(entries);
+  try {
+    await navigator.clipboard.writeText(text);
+  } catch (err) {
+    fallbackCopy(text);
+  }
+  toast(`Скопировано ${entries.length} ${plural(entries.length, 'ресурс', 'ресурса', 'ресурсов')}`);
+}
+
+function deleteRecipe(recipe) {
+  if (!window.confirm(`Удалить рецепт «${recipe.title}» из чек-листа?`)) return;
+  state.recipes = state.recipes.filter((item) => item.id !== recipe.id);
+  state.selectedId = null;
+  saveState();
+  renderAll();
+  if (!state.recipes.length) {
+    try { history.replaceState(null, '', location.pathname + location.search); } catch (err) { /* ignore */ }
+  }
+  toast('Рецепт удалён');
+}
+
+function addDemo() {
+  const parsed = parseRecipes(DEMO_TEXT).recipes;
+  let first = null;
+  parsed.forEach((item) => {
+    const result = mergeParsed(item);
+    if (!first) first = result.recipe;
+  });
+  if (first) state.selectedId = first.id;
+  state.view = 'recipes';
+  state.filter = 'all';
+  state.query = '';
+  searchInput.value = '';
+  saveState();
+  renderAll();
+  toast('Пример добавлен');
+}
+
+/* ---------- Модальное окно добавления ---------- */
+function openModal(html, setup) {
+  modal.innerHTML = html;
+  if (typeof modal.showModal === 'function') modal.showModal();
+  else modal.setAttribute('open', '');
+  if (typeof setup === 'function') setup();
+}
+
+modal.addEventListener('close', () => { modal.innerHTML = ''; });
+modal.addEventListener('click', (event) => {
+  if (event.target.closest('[data-close]')) {
+    modal.close();
+    return;
+  }
+  if (event.target === modal) modal.close();
+});
+
+function renderPastePreview(text, container) {
+  if (!String(text).trim()) {
+    container.innerHTML = '';
+    return;
+  }
+  const { recipes, errors } = parseRecipes(text);
+  let html = '';
+  if (recipes.length) {
+    html += `<div class="pv-head">Распознано: <b>${recipes.length}</b> ${plural(recipes.length, 'рецепт', 'рецепта', 'рецептов')}</div>`;
+    html += recipes.slice(0, 8).map((recipe) => {
+      const exists = state.recipes.some((item) => item.num === recipe.num);
+      const items = `${recipe.items.length} ${plural(recipe.items.length, 'позиция', 'позиции', 'позиций')}`;
+      return `<div class="pv-item">
+        <span class="pv-num">${esc(recipe.num)}</span>
+        <span class="pv-title">${esc(recipe.title || 'Без названия')}</span>
+        <span class="pv-tag">${esc(recipe.type || '—')}</span>
+        <span class="pv-cnt">${items}${exists ? ' · обновится' : ''}</span>
+      </div>`;
+    }).join('');
+    if (recipes.length > 8) html += `<div class="pv-more">…и ещё ${recipes.length - 8}</div>`;
+  } else {
+    html += '<div class="pv-empty">Пока не вижу рецептов. Нужен заголовок вида «Рецепт 484. [Inst] Название [Д]».</div>';
+  }
+  if (errors.length) {
+    html += `<div class="pv-errors">${errors.slice(0, 6).map((err) => `<div>${esc(err)}</div>`).join('')}${errors.length > 6 ? `<div>…и ещё ${errors.length - 6}</div>` : ''}</div>`;
+  }
+  container.innerHTML = html;
+}
+
+function openAdd() {
+  openModal(`<form class="modal-card" id="addForm">
+    <div class="modal-head">
+      <h2>Добавить рецепты</h2>
+      <button class="icon-btn" type="button" data-close aria-label="Закрыть">✕</button>
+    </div>
+    <div class="modal-body">
+      <p class="hint">Вставьте один или несколько рецептов в формате игры: заголовок с «Рецепт N.», строка эфира и ингредиенты. Иконки и эмодзи вида <code>:text:</code> или <code>&lt;:text:id&gt;</code> необязательны — они отбрасываются автоматически.</p>
+      <textarea class="paste-area" id="pasteArea" spellcheck="false" placeholder="Рецепт 484. [Inst] Набор земледельца I [Д]&#10;:efir: Эфир: 0&#10;:Leaf_Coin:[Res] Эссенция эфира (Дерево) (30)"></textarea>
+      <div class="paste-preview" id="pastePreview"></div>
+    </div>
+    <div class="modal-foot">
+      <button class="btn ghost small" type="button" id="sampleBtn">Вставить пример</button>
+      <span class="spacer"></span>
+      <button class="btn ghost" type="button" data-close>Отмена</button>
+      <button class="btn primary" type="submit">Добавить</button>
+    </div>
+  </form>`, () => {
+    const area = $('#pasteArea', modal);
+    const preview = $('#pastePreview', modal);
+    const refresh = () => renderPastePreview(area.value, preview);
+
+    area.addEventListener('input', refresh);
+    area.addEventListener('keydown', (event) => {
+      if ((event.ctrlKey || event.metaKey) && event.key === 'Enter') {
+        event.preventDefault();
+        $('#addForm', modal).requestSubmit();
+      }
+    });
+    refresh();
+    setTimeout(() => area.focus(), 30);
+
+    $('#sampleBtn', modal).addEventListener('click', () => {
+      area.value = DEMO_TEXT;
+      refresh();
+      area.focus();
+      area.scrollTop = 0;
+    });
+
+    $('#addForm', modal).addEventListener('submit', (event) => {
+      event.preventDefault();
+      const { recipes } = parseRecipes(area.value);
+      if (!recipes.length) {
+        const box = document.createElement('div');
+        box.className = 'pv-error';
+        box.textContent = 'Не удалось распознать ни одного рецепта. Проверьте, что блок начинается с «Рецепт N. …».';
+        preview.prepend(box);
+        area.focus();
+        return;
+      }
+
+      let added = 0, updated = 0, first = null;
+      recipes.forEach((item) => {
+        const result = mergeParsed(item);
+        if (result.updated) updated += 1;
+        else added += 1;
+        if (!first) first = result.recipe;
+      });
+
+      if (first) state.selectedId = first.id;
+      state.view = 'recipes';
+      state.filter = 'all';
+      state.query = '';
+      searchInput.value = '';
+      saveState();
+      renderAll();
+      modal.close();
+
+      const parts = [];
+      if (added) parts.push(`добавлено ${added}`);
+      if (updated) parts.push(`обновлено ${updated}`);
+      toast(parts.join(', ') || 'Готово');
+    });
+  });
+}
+
+/* ---------- Редактирование ---------- */
+function catOptions(selected) {
+  return Object.keys(CATS)
+    .filter((cat) => cat !== 'Ether')
+    .map((cat) => `<option value="${cat}"${cat === selected ? ' selected' : ''}>${CATS[cat].label}</option>`)
+    .join('');
+}
+
+function editRowHTML(item) {
+  return `<div class="edit-row" data-got="${Number(item.got) || 0}" data-icon="${esc(item.icon || '')}">
+    <input class="e-name" value="${esc(item.name)}" placeholder="Название ресурса" aria-label="Название">
+    <select class="e-cat" aria-label="Категория">${catOptions(item.cat)}</select>
+    <input class="e-need" type="number" min="0" step="1" value="${Number(item.need) || 0}" aria-label="Количество">
+    <button class="mini del" type="button" data-act="delRow" title="Удалить строку" aria-label="Удалить строку">✕</button>
+  </div>`;
+}
+
+function openEdit(recipe) {
+  openModal(`<form class="modal-card" id="editForm">
+    <div class="modal-head">
+      <h2>Редактировать рецепт</h2>
+      <button class="icon-btn" type="button" data-close aria-label="Закрыть">✕</button>
+    </div>
+    <div class="modal-body">
+      <div id="editError" class="pv-error" hidden></div>
+      <div class="field-grid">
+        <label class="field">№ рецепта<input id="e-num" type="number" min="0" step="1" value="${recipe.num}"></label>
+        <label class="field">Тип<input id="e-type" value="${esc(recipe.type)}" placeholder="Inst"></label>
+        <label class="field wide">Название<input id="e-title" value="${esc(recipe.title)}" placeholder="Название рецепта"></label>
+        <label class="field">Редкость<input id="e-rarity" maxlength="4" value="${esc(recipe.rarity)}" placeholder="Д"></label>
+        <label class="field">Эфир<input id="e-ether" type="number" min="0" step="1" value="${recipe.ether}"></label>
+        <label class="field">Количество, шт.<input id="e-qty" type="number" inputmode="numeric" min="1" max="9999" step="1" value="${normalizeQty(recipe.qty)}"></label>
+        <label class="field">Бонус создания, %<input id="e-bonus" type="number" inputmode="numeric" min="${CRAFT_BONUS_MIN}" max="${CRAFT_BONUS_MAX}" step="5" value="${normalizeBonus(recipe.bonus)}"></label>
+      </div>
+      <div class="edit-title">Ингредиенты</div>
+      <div id="editRows">${recipe.items.map(editRowHTML).join('')}</div>
+      <button class="btn ghost small edit-add" type="button" data-act="addRow">＋ Добавить ингредиент</button>
+    </div>
+    <div class="modal-foot">
+      <button class="btn ghost" type="button" data-close>Отмена</button>
+      <span class="spacer"></span>
+      <button class="btn primary" type="submit">Сохранить</button>
+    </div>
+  </form>`, () => {
+    const form = $('#editForm', modal);
+    const rows = $('#editRows', modal);
+    const errorBox = $('#editError', modal);
+    setTimeout(() => $('#e-title', modal).focus(), 30);
+
+    form.addEventListener('click', (event) => {
+      const button = event.target.closest('[data-act]');
+      if (!button) return;
+      if (button.dataset.act === 'addRow') {
+        rows.insertAdjacentHTML('beforeend', editRowHTML({ name: '', cat: 'Res', need: 1, got: 0 }));
+        const inputs = $$('.e-name', rows);
+        if (inputs.length) inputs[inputs.length - 1].focus();
+      } else if (button.dataset.act === 'delRow') {
+        const row = button.closest('.edit-row');
+        if (row) row.remove();
+      }
+    });
+
+    form.addEventListener('submit', (event) => {
+      event.preventDefault();
+      const num = Math.max(0, Math.floor(Number($('#e-num', modal).value) || 0));
+      const title = $('#e-title', modal).value.trim();
+      errorBox.hidden = true;
+
+      if (!title) {
+        errorBox.textContent = 'Укажите название рецепта.';
+        errorBox.hidden = false;
+        $('#e-title', modal).focus();
+        return;
+      }
+      if (state.recipes.some((item) => item.id !== recipe.id && item.num === num)) {
+        errorBox.textContent = `Рецепт с №${num} уже есть в списке.`;
+        errorBox.hidden = false;
+        $('#e-num', modal).focus();
+        return;
+      }
+
+      const items = $$('.edit-row', rows).map((row) => {
+        const name = $('.e-name', row).value.trim();
+        if (!name) return null;
+        const need = Math.max(0, Math.floor(Number($('.e-need', row).value) || 0));
+        const got = Math.max(0, Math.floor(Number(row.dataset.got) || 0));
+        const cat = $('.e-cat', row).value;
+        const icon = row.dataset.icon || ICON_DEFAULT[cat] || 'Leaf_Coin';
+        return { name, cat, icon, need, got };
+      }).filter(Boolean);
+
+      const ether = Math.max(0, Math.floor(Number($('#e-ether', modal).value) || 0));
+      recipe.num = num;
+      recipe.type = $('#e-type', modal).value.trim();
+      recipe.title = title;
+      recipe.rarity = $('#e-rarity', modal).value.trim();
+      recipe.qty = normalizeQty($('#e-qty', modal).value);
+      recipe.bonus = normalizeBonus($('#e-bonus', modal).value);
+      recipe.ether = ether;
+      recipe.items = items;
+      applyCraftSettings(recipe);
+
+      saveState();
+      renderAll();
+      modal.close();
+      try { history.replaceState(null, '', `#${recipe.num}`); } catch (err) { /* ignore */ }
+      toast('Рецепт сохранён');
+    });
+  });
+}
+
+/* ---------- Экспорт и импорт ---------- */
+function exportData() {
+  if (!state.recipes.length) {
+    toast('Пока нечего экспортировать');
+    return;
+  }
+  const payload = {
+    version: 1,
+    exportedAt: new Date().toISOString(),
+    recipes: state.recipes,
+    inventory: state.inventory
+  };
+  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = `eon-recipes-${new Date().toISOString().slice(0, 10)}.json`;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  toast('Файл экспортирован');
+}
+
+$('#importFile').addEventListener('change', (event) => {
+  const file = event.target.files && event.target.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = () => {
+    try {
+      const data = JSON.parse(String(reader.result));
+      const list = Array.isArray(data) ? data : (data && Array.isArray(data.recipes) ? data.recipes : null);
+      if (!list) throw new Error('В файле нет массива recipes');
+
+      const incoming = [];
+      list.forEach((raw) => {
+        const parsed = normalizeIncoming(raw);
+        if (parsed) incoming.push(parsed);
+      });
+      if (!incoming.length) {
+        toast('В файле не нашлось рецептов');
+        return;
+      }
+
+      if (data && data.inventory && typeof data.inventory === 'object' && !Array.isArray(data.inventory)) {
+        const migrated = CK.migrateInventory
+          ? CK.migrateInventory(data.inventory, incoming.concat(state.recipes))
+          : data.inventory;
+        Object.keys(migrated).forEach((key) => {
+          const amount = Math.floor(Number(migrated[key]));
+          if (Number.isFinite(amount) && amount > 0) {
+            setInvAmount(key, Math.max(invAmount(key), amount));
+          }
+        });
+      }
+
+      let added = 0, updated = 0, first = null;
+      incoming.forEach((parsed) => {
+        const result = mergeImported(parsed);
+        if (result.updated) updated += 1;
+        else added += 1;
+        if (!first) first = result.recipe;
+      });
+      syncAllFromInventory();
+
+      if (!added && !updated) {
+        toast('В файле не нашлось рецептов');
+        return;
+      }
+      if (first) state.selectedId = first.id;
+      state.view = 'recipes';
+      state.filter = 'all';
+      state.query = '';
+      searchInput.value = '';
+      saveState();
+      renderAll();
+
+      const parts = [];
+      if (added) parts.push(`добавлено ${added}`);
+      if (updated) parts.push(`обновлено ${updated}`);
+      toast(`Импорт: ${parts.join(', ')}`);
+    } catch (err) {
+      console.error(err);
+      window.alert('Не удалось прочитать файл. Нужен JSON, созданный кнопкой «Экспорт».');
+    } finally {
+      event.target.value = '';
+    }
+  };
+  reader.readAsText(file);
+});
+
+/* ---------- Меню и клавиши ---------- */
+function openSidebar() {
+  sidebar.classList.add('open');
+  scrim.classList.add('show');
+}
+
+function closeSidebar() {
+  sidebar.classList.remove('open');
+  scrim.classList.remove('show');
+}
+
+function applyHashSelection() {
+  const hash = String(location.hash || '').replace(/^#/, '');
+  if (!hash) return;
+  if (hash.toLowerCase() === 'summary' || hash.toLowerCase() === 'inventory') {
+    state.view = hash.toLowerCase();
+    return;
+  }
+  const match = hash.match(/(\d+)/);
+  if (!match) return;
+  const recipe = state.recipes.find((item) => item.num === Number(match[1]));
+  if (recipe) {
+    state.view = 'recipes';
+    state.selectedId = recipe.id;
+  }
+}
+
+/* ---------- События ---------- */
+$('#addBtn').addEventListener('click', openAdd);
+$('#menuBtn').addEventListener('click', openSidebar);
+$('#exportBtn').addEventListener('click', exportData);
+$('#importBtn').addEventListener('click', () => $('#importFile').click());
+scrim.addEventListener('click', closeSidebar);
+
+$$('.view-tab').forEach((tab) => {
+  tab.addEventListener('click', () => setView(tab.dataset.view));
+});
+
+$('.view-switch').addEventListener('keydown', (event) => {
+  if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+  event.preventDefault();
+  const tabs = $$('.view-tab');
+  const index = tabs.findIndex((tab) => tab.dataset.view === state.view);
+  const next = tabs[(index + (event.key === 'ArrowRight' ? 1 : tabs.length - 1)) % tabs.length];
+  if (next) {
+    setView(next.dataset.view);
+    next.focus();
+  }
+});
+
+$$('.chip-btn').forEach((button) => {
+  button.addEventListener('click', () => {
+    state.filter = button.dataset.filter;
+    const changed = selectFirstVisible();
+    saveState();
+    renderList();
+    if (changed && state.view === 'recipes') renderDetail();
+    closeSidebar();
+  });
+});
+
+searchInput.addEventListener('input', () => {
+  state.query = searchInput.value;
+  const changed = selectFirstVisible();
+  if (changed) saveState();
+  renderList();
+  if (changed && state.view === 'recipes') renderDetail();
+});
+
+listEl.addEventListener('click', (event) => {
+  const item = event.target.closest('.ri');
+  if (!item) return;
+  if (state.view === 'recipes' && item.dataset.id === state.selectedId) {
+    closeSidebar();
+    return;
+  }
+  selectRecipe(item.dataset.id);
+});
+
+detail.addEventListener('click', (event) => {
+  const recipeLink = event.target.closest('[data-recipe]');
+  if (recipeLink) {
+    const target = state.recipes.find((item) => item.id === recipeLink.dataset.recipe);
+    if (target) selectRecipe(target.id);
+    return;
+  }
+
+  const scopeBtn = event.target.closest('[data-scope]');
+  if (scopeBtn) {
+    state.summaryScope = ['all', 'active', 'selected'].includes(scopeBtn.dataset.scope)
+      ? scopeBtn.dataset.scope
+      : 'all';
+    saveState();
+    renderSummary();
+    return;
+  }
+
+  const rarityBtn = event.target.closest('[data-inv-rarity]');
+  if (rarityBtn) {
+    const code = rarityBtn.dataset.invRarity || '';
+    const allowed = invRarityOrder();
+    if (allowed.includes(code)) {
+      state.invRarity = toggleFilterList(state.invRarity, code, allowed);
+      saveState();
+      renderInventory();
+    }
+    return;
+  }
+
+  const locToggle = event.target.closest('[data-inv-loc-toggle]');
+  if (locToggle) {
+    invLocOpen = !invLocOpen;
+    renderInventory();
+    return;
+  }
+
+  const locClear = event.target.closest('[data-inv-loc-clear]');
+  if (locClear) {
+    if (state.invLocation.length) {
+      state.invLocation = [];
+      saveState();
+    }
+    invLocOpen = true;
+    renderInventory();
+    return;
+  }
+
+  const actionEl = event.target.closest('[data-act]');
+  const bonusBtn = event.target.closest('[data-bonus]');
+  if (bonusBtn) {
+    const recipe = selectedRecipe();
+    if (!recipe) return;
+    recipe.bonus = normalizeBonus(bonusBtn.dataset.bonus);
+    applyCraftSettings(recipe);
+    saveState();
+    const field = detail.querySelector('#craftBonus');
+    if (field) field.value = recipe.bonus;
+    refreshProgress(recipe);
+    renderList();
+    return;
+  }
+  if (!actionEl) return;
+  const action = actionEl.dataset.act;
+
+  if (action === 'add') { openAdd(); return; }
+  if (action === 'demo') { addDemo(); return; }
+
+  if (action === 'sumexp') {
+    const key = actionEl.dataset.key;
+    if (summaryExpanded.has(key)) summaryExpanded.delete(key);
+    else summaryExpanded.add(key);
+    const scrollY = window.scrollY;
+    renderSummary();
+    window.scrollTo(0, scrollY);
+    return;
+  }
+  if (action === 'sumshowall') {
+    state.summaryScope = 'all';
+    saveState();
+    renderSummary();
+    return;
+  }
+  if (action === 'sumresetfilters') {
+    state.sumQuery = '';
+    state.summaryHideDone = false;
+    saveState();
+    renderSummary();
+    return;
+  }
+  if (action === 'sumpickall') {
+    state.recipes.forEach((item) => { item.inSummary = true; });
+    saveState();
+    renderList();
+    renderSummary();
+    toast('Все рецепты добавлены в сводку');
+    return;
+  }
+  if (action === 'sumpicknone') {
+    state.recipes.forEach((item) => { item.inSummary = false; });
+    saveState();
+    renderList();
+    renderSummary();
+    toast('Выбор для сводки очищен');
+    return;
+  }
+  if (action === 'copyres') {
+    copySummaryResources();
+    return;
+  }
+  if (action === 'invresetfilters') {
+    state.invQuery = '';
+    state.invHideEnough = false;
+    state.invActivity = '';
+    state.invRarity = [];
+    state.invLocation = [];
+    invLocOpen = false;
+    saveState();
+    renderInventory();
+    return;
+  }
+  if (action === 'inclall') {
+    state.recipes.forEach((item) => { item.excluded = false; });
+    saveState();
+    renderList();
+    renderCurrent();
+    toast('Все рецепты снова учитываются');
+    return;
+  }
+  if (action === 'invclear') {
+    if (!window.confirm('Обнулить весь запас в инвентаре?')) return;
+    state.inventory = {};
+    syncAllFromInventory();
+    saveState();
+    renderList();
+    renderInventory();
+    toast('Запас очищен');
+    return;
+  }
+
+  const recipe = selectedRecipe();
+  if (!recipe) return;
+
+  const row = actionEl.closest('.row');
+  if (row && (action === 'inc' || action === 'dec' || action === 'allrow')) {
+    const kind = row.dataset.kind;
+    const idx = Number(row.dataset.idx);
+    const item = kind === 'ether'
+      ? { cat: 'Ether', name: 'Эфир', need: recipe.ether }
+      : recipe.items[idx];
+    if (!item) return;
+    const need = effectiveNeed(recipe, item.need);
+    const have = invAmount(itemKey(item));
+    const step = event.shiftKey ? 10 : 1;
+    let next;
+    if (action === 'inc') next = have + step;
+    else if (action === 'dec') next = Math.max(0, have - step);
+    else next = have >= need ? 0 : need;
+    setGot(recipe, kind, idx, next);
+    return;
+  }
+
+  switch (action) {
+    case 'all':
+      [].concat(
+        recipe.ether > 0 ? [{ cat: 'Ether', name: 'Эфир', need: recipe.ether }] : [],
+        recipe.items
+      ).forEach((item) => {
+        const key = itemKey(item);
+        setInvAmount(key, Math.max(invAmount(key), effectiveNeed(recipe, item.need)));
+      });
+      syncAllFromInventory();
+      afterInventoryChange();
+      toast('Все ресурсы отмечены');
+      break;
+    case 'reset':
+      if (!window.confirm('Обнулить количество этих ресурсов в инвентаре? Это затронет другие рецепты, где они используются.')) break;
+      [].concat(
+        recipe.ether > 0 ? [{ cat: 'Ether', name: 'Эфир', need: recipe.ether }] : [],
+        recipe.items
+      ).forEach((item) => setInvAmount(itemKey(item), 0));
+      syncAllFromInventory();
+      afterInventoryChange();
+      toast('Количество сброшено');
+      break;
+    case 'copy':
+      copyRecipe(recipe);
+      break;
+    case 'sumtoggle':
+      recipe.inSummary = !recipe.inSummary;
+      saveState();
+      renderDetail();
+      renderList();
+      toast(recipe.inSummary ? 'Рецепт добавлен в сводку' : 'Рецепт убран из сводки');
+      break;
+    case 'excltoggle':
+      recipe.excluded = !recipe.excluded;
+      saveState();
+      renderDetail();
+      renderList();
+      toast(recipe.excluded ? 'Рецепт исключён из расчётов' : 'Рецепт снова учитывается');
+      break;
+    case 'edit':
+      openEdit(recipe);
+      break;
+    case 'del':
+      deleteRecipe(recipe);
+      break;
+    default:
+      break;
+  }
+});
+
+detail.addEventListener('input', (event) => {
+  if (event.target.id === 'sumSearch') {
+    state.sumQuery = event.target.value;
+    if (!sumComposing) renderSummary();
+    return;
+  }
+  if (event.target.id === 'invSearch') {
+    state.invQuery = event.target.value;
+    if (!invComposing) renderInventory();
+    return;
+  }
+  const sumInput = event.target.closest('.sum-got');
+  if (sumInput) {
+    const raw = sumInput.value.trim();
+    setInvAmount(sumInput.dataset.key, raw === '' ? 0 : Number(raw));
+    syncAllFromInventory();
+    afterInventoryChange();
+    return;
+  }
+  const invInput = event.target.closest('.inv-got');
+  if (invInput) {
+    const raw = invInput.value.trim();
+    setInvAmount(invInput.dataset.key, raw === '' ? 0 : Number(raw));
+    syncAllFromInventory();
+    afterInventoryChange();
+    return;
+  }
+  if (event.target.id === 'craftQty' || event.target.id === 'craftBonus') {
+    const recipe = selectedRecipe();
+    if (!recipe) return;
+    if (event.target.id === 'craftQty') recipe.qty = normalizeQty(event.target.value);
+    else recipe.bonus = normalizeBonus(event.target.value);
+    saveState();
+    refreshProgress(recipe);
+    renderList();
+    return;
+  }
+  const input = event.target.closest('.got');
+  if (!input) return;
+  const recipe = selectedRecipe();
+  const row = input.closest('.row');
+  if (!recipe || !row) return;
+  const value = input.value.trim() === '' ? 0 : Number(input.value);
+  setGot(recipe, row.dataset.kind, Number(row.dataset.idx), Number.isFinite(value) ? value : 0);
+});
+
+detail.addEventListener('change', (event) => {
+  if (event.target.id === 'sumHideDone') {
+    state.summaryHideDone = event.target.checked;
+    saveState();
+    renderSummary();
+    return;
+  }
+  if (event.target.id === 'invHideEnough') {
+    state.invHideEnough = event.target.checked;
+    saveState();
+    renderInventory();
+    return;
+  }
+  if (event.target.id === 'invActivity') {
+    const value = event.target.value;
+    state.invActivity = (CK.ATLAS_ACTIVITIES || []).includes(value) ? value : '';
+    saveState();
+    renderInventory();
+    return;
+  }
+  if (event.target.matches('[data-inv-loc]')) {
+    const place = event.target.dataset.invLoc || '';
+    const allowed = CK.ATLAS_LOCATIONS || [];
+    if (allowed.includes(place)) {
+      state.invLocation = toggleFilterList(state.invLocation, place, allowed);
+      invLocOpen = true;
+      saveState();
+      renderInventory();
+    }
+    return;
+  }
+  if (event.target.matches('.sum-got')) {
+    const raw = event.target.value.trim();
+    setInvAmount(event.target.dataset.key, raw === '' ? 0 : Number(raw));
+    syncAllFromInventory();
+    saveState();
+    renderList();
+    renderSummary();
+    return;
+  }
+  if (event.target.matches('.inv-got')) {
+    const raw = event.target.value.trim();
+    setInvAmount(event.target.dataset.key, raw === '' ? 0 : Number(raw));
+    syncAllFromInventory();
+    saveState();
+    renderList();
+    renderInventory();
+    return;
+  }
+  if (event.target.id === 'craftQty' || event.target.id === 'craftBonus') {
+    const recipe = selectedRecipe();
+    if (!recipe) return;
+    if (event.target.id === 'craftQty') {
+      recipe.qty = normalizeQty(event.target.value);
+      event.target.value = recipe.qty;
+    } else {
+      recipe.bonus = normalizeBonus(event.target.value);
+      event.target.value = recipe.bonus;
+    }
+    applyCraftSettings(recipe);
+    saveState();
+    refreshProgress(recipe);
+    renderList();
+  }
+});
+
+detail.addEventListener('compositionstart', (event) => {
+  if (event.target.id === 'sumSearch') sumComposing = true;
+  if (event.target.id === 'invSearch') invComposing = true;
+});
+
+detail.addEventListener('compositionend', (event) => {
+  if (event.target.id === 'sumSearch') {
+    sumComposing = false;
+    state.sumQuery = event.target.value;
+    renderSummary();
+    return;
+  }
+  if (event.target.id === 'invSearch') {
+    invComposing = false;
+    state.invQuery = event.target.value;
+    renderInventory();
+  }
+});
+
+function syncCounterInput(event) {
+  const input = event.target.closest('.got');
+  if (!input) return;
+  const row = input.closest('.row');
+  if (!row) return;
+  input.value = invAmount(row.dataset.key);
+}
+detail.addEventListener('change', syncCounterInput);
+detail.addEventListener('focusout', syncCounterInput);
+
+function syncInvLocPanel() {
+  const wrap = detail.querySelector('[data-inv-loc-wrap]');
+  if (!wrap) return;
+  wrap.classList.toggle('open', invLocOpen);
+  const btn = wrap.querySelector('[data-inv-loc-toggle]');
+  if (btn) btn.setAttribute('aria-expanded', String(invLocOpen));
+  const panel = wrap.querySelector('.inv-multi-panel');
+  if (panel) panel.hidden = !invLocOpen;
+}
+
+document.addEventListener('click', (event) => {
+  if (!invLocOpen) return;
+  if (event.target.closest('[data-inv-loc-wrap]')) return;
+  invLocOpen = false;
+  syncInvLocPanel();
+});
+
+document.addEventListener('keydown', (event) => {
+  if (event.key === 'Escape' && invLocOpen && !modal.open) {
+    invLocOpen = false;
+    syncInvLocPanel();
+    const btn = detail.querySelector('[data-inv-loc-toggle]');
+    if (btn) btn.focus();
+    return;
+  }
+  if (event.key === '/' && !modal.open && !/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName)) {
+    event.preventDefault();
+    const target = state.view === 'summary' ? $('#sumSearch', detail)
+      : state.view === 'inventory' ? $('#invSearch', detail)
+      : searchInput;
+    if (target) {
+      target.focus();
+      target.select();
+    }
+  }
+  if (event.key === 'Escape' && sidebar.classList.contains('open')) closeSidebar();
+});
+
+window.addEventListener('hashchange', () => {
+  const beforeId = state.selectedId;
+  const beforeView = state.view;
+  applyHashSelection();
+  if (state.selectedId !== beforeId || state.view !== beforeView) {
+    saveState();
+    updateViewUI();
+    renderList();
+    renderCurrent();
+  }
+});
+
+/* ---------- Старт ---------- */
+EonTheme.bindToggle($('#themeBtn'));
+applyHashSelection();
+ensureSelection();
+saveState();
+updateViewUI();
+renderList();
+renderCurrent();
+syncHash();
+})();

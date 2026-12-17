@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="ru" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#f4f1ea">
+<title>Эон Света — справочник игрока</title>
+<link rel="stylesheet" href="css/theme.css">
+<link rel="stylesheet" href="css/site.css">
+<script src="js/core/theme.js"></script>
+</head>
+<body>
+<div class="app">
+  <aside class="sidebar" id="sidebar">
+    <div class="brand">
+      <div class="brand-mark" aria-hidden="true">✦</div>
+      <div>
+        <div class="brand-title">Эон Света</div>
+        <div class="brand-sub">Справочник игрока</div>
+      </div>
+    </div>
+    <div class="search-box">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="M16.5 16.5 21 21"></path></svg>
+      <input id="search" type="search" placeholder="Поиск по методичке…" autocomplete="off" spellcheck="false">
+      <kbd>Ctrl K</kbd>
+    </div>
+    <a class="nav-cta" href="checklist.html"><span aria-hidden="true">☑</span> Чек-лист рецептов</a>
+    <nav id="nav" class="nav"></nav>
+    <div class="sidebar-foot">
+      <button id="theme" class="ghost-btn" type="button">Тёмная тема</button>
+      <a class="ghost-btn" href="files/methodology.pdf" target="_blank" rel="noopener">Открыть PDF</a>
+    </div>
+  </aside>
+
+  <main class="main">
+    <header class="topbar">
+      <button id="menu" class="icon-btn" type="button" aria-label="Меню">☰</button>
+      <div id="crumbs" class="crumbs"></div>
+      <div class="top-actions">
+        <button id="print" class="icon-btn" type="button" title="Печать">⎙</button>
+      </div>
+    </header>
+
+    <article id="content" class="content" tabindex="-1"></article>
+
+    <footer class="pager">
+      <button id="prev" class="pager-btn" type="button"></button>
+      <button id="next" class="pager-btn" type="button"></button>
+    </footer>
+  </main>
+</div>
+
+<div id="searchPanel" class="search-panel" hidden>
+  <div class="search-panel-inner">
+    <div class="search-head">
+      <input id="search2" type="search" placeholder="Искать: команда, редкость, эффект…" autocomplete="off">
+      <button id="searchClose" class="icon-btn" type="button" aria-label="Закрыть">✕</button>
+    </div>
+    <div id="results" class="results"></div>
+    <div class="search-hint"><kbd>↑</kbd><kbd>↓</kbd> — выбор · <kbd>Enter</kbd> — открыть · <kbd>Esc</kbd> — закрыть</div>
+  </div>
+</div>
+
+<script src="js/core/util.js"></script>
+<script src="data/site-data.js"></script>
+<script src="js/site/search.js"></script>
+<script src="js/site/app.js"></script>
+</body>
+</html>
