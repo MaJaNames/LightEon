@@ -633,6 +633,7 @@ h2 .count {
 .map-badge text { fill: #fff; font: 700 10px ui-monospace, Consolas, monospace; text-anchor: middle; }
 .map-badge-plus circle { fill: var(--ink); stroke: var(--panel); }
 .map-badge-plus text { fill: var(--bg); font-size: 9px; }
+.map-hex foreignObject { pointer-events: none; }
 .map-hex-label { display: flex; justify-content: center; padding-top: 4px; pointer-events: none; }
 .map-hex-label span {
   display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;

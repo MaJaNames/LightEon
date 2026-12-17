@@ -540,6 +540,21 @@ function summaryEmptyHTML(title, text, actions) {
   </div>`;
 }
 
+function markEntriesCollected(entries) {
+  let changed = 0;
+  (entries || []).forEach((entry) => {
+    if (!entry || !entry.key || !(entry.need > 0)) return;
+    if (invAmount(entry.key) >= entry.need) return;
+    setInvAmount(entry.key, entry.need);
+    changed += 1;
+  });
+  return changed;
+}
+
+function countPendingEntries(entries) {
+  return (entries || []).filter((entry) => entry.need > 0 && invAmount(entry.key) < entry.need).length;
+}
+
 function filterSummaryEntries(entries, query, hideDone) {
   let list = entries;
   const q = String(query || '').trim().toLowerCase();
@@ -569,6 +584,9 @@ function renderSummary() {
   const counts = summaryScopeCounts();
   const recipes = summaryRecipes();
   const entries = filterSummaryEntries(aggregateResources(recipes), state.sumQuery, state.summaryHideDone);
+  const countedEntries = aggregateResources(countedRecipes());
+  const pendingVisible = countPendingEntries(entries);
+  const pendingCounted = countPendingEntries(countedEntries);
 
   const totals = entries.reduce((acc, entry) => {
     acc.need += entry.need;
@@ -602,6 +620,8 @@ function renderSummary() {
           ? 'Учитываются только рецепты, отмеченные «В сводку». Количество можно менять прямо в строке.'
           : 'Количество можно менять прямо в строке — оно применится во всех рецептах.'}</span>
         <span class="spacer"></span>
+        <button class="btn ghost small" type="button" data-act="summarkview"${pendingVisible ? '' : ' disabled'} title="Отметить все ресурсы из текущего списка — с учётом выбранной области, поиска и фильтра «Скрыть собранное»">Отметить всё в выборке</button>
+        <button class="btn ghost small" type="button" data-act="summarkall"${pendingCounted ? '' : ' disabled'} title="Отметить все ресурсы во всех рецептах, кроме исключённых из расчётов">Отметить всё подсчитанное</button>
         <button class="btn ghost small" type="button" data-act="copyres"${entries.length ? '' : ' disabled'} title="Скопировать видимый список ресурсов с количествами">Копировать список</button>
         ${state.summaryScope === 'selected'
           ? `<button class="btn ghost small" type="button" data-act="sumpickall">Добавить все</button><button class="btn ghost small" type="button" data-act="sumpicknone"${counts.selected ? '' : ' disabled'}>Очистить</button>`
@@ -1172,7 +1192,7 @@ function mapSvgHTML(selected) {
       ${fill}
       <polygon class="map-hex-edge" points="${CK.MAP_HEX_POINTS}"/>
       ${mapBadgesHTML(hits)}
-      <foreignObject x="-110" y="28" width="220" height="50"><div xmlns="http://www.w3.org/1999/xhtml" class="map-hex-label"><span>${esc(hex.name)}</span></div></foreignObject>
+      <foreignObject x="-110" y="28" width="220" height="50" pointer-events="none"><div xmlns="http://www.w3.org/1999/xhtml" class="map-hex-label"><span>${esc(hex.name)}</span></div></foreignObject>
     </g>`;
   }).join('');
   return `<svg class="map-svg" viewBox="${geo.viewBox}" role="group" aria-label="Локации мира"><defs>${defs.join('')}</defs>${lines}${hexes}</svg>`;
@@ -2189,6 +2209,34 @@ detail.addEventListener('click', (event) => {
     renderList();
     renderSummary();
     toast('Выбор для сводки очищен');
+    return;
+  }
+  if (action === 'summarkview') {
+    const entries = filterSummaryEntries(aggregateResources(summaryRecipes()), state.sumQuery, state.summaryHideDone);
+    const changed = markEntriesCollected(entries);
+    if (changed) {
+      syncAllFromInventory();
+      saveState();
+      renderList();
+      renderSummary();
+      toast(`Отмечено ресурсов: ${changed}`);
+    } else {
+      toast('В выборке нечего отмечать');
+    }
+    return;
+  }
+  if (action === 'summarkall') {
+    const entries = aggregateResources(countedRecipes());
+    const changed = markEntriesCollected(entries);
+    if (changed) {
+      syncAllFromInventory();
+      saveState();
+      renderList();
+      renderSummary();
+      toast(`Отмечено ресурсов: ${changed}`);
+    } else {
+      toast('Все подсчитанные ресурсы уже отмечены');
+    }
     return;
   }
   if (action === 'copyres') {
