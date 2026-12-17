@@ -1015,6 +1015,8 @@ def write_root_readme(chapters: list[Chapter]) -> None:
         "- `public/files/methodology.pdf` — копия исходного PDF для ссылки «Открыть PDF».",
         "",
         "Откройте `public/index.html` в браузере — сайт работает без интернета и без локального сервера.",
+        "Опубликованная версия: [majanames.github.io/LightEon](https://majanames.github.io/LightEon/)",
+        "(репозиторий: [MaJaNames/LightEon](https://github.com/MaJaNames/LightEon)).",
         "Для GitHub Pages папку `public/` публикует workflow `.github/workflows/pages.yml`.",
         "",
         "## Чек-лист рецептов",
