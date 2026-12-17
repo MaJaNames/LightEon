@@ -5,120 +5,409 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="#f4f1ea">
-<title>Showoff — Список рецептов</title>
-<link rel="stylesheet" href="css/theme.css?v=9">
-<link rel="stylesheet" href="css/checklist.css?v=9">
-<script src="js/core/theme.js?v=9"></script>
+<title>Showoff — содержимое сундуков</title>
+<link rel="stylesheet" href="css/theme.css?v=10">
+<script src="js/core/theme.js?v=10"></script>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--ink);
+    font: 14px/1.5 ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  button { font: inherit; }
+  .topbar {
+    position: sticky; top: 0; z-index: 5;
+    display: flex; align-items: center; gap: 12px;
+    padding: 10px 16px; border-bottom: 1px solid var(--line); background: var(--bg-elev);
+  }
+  .crumbs { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+  .crumbs a { color: var(--accent-ink); text-decoration: none; }
+  .crumbs a:hover { text-decoration: underline; }
+  .crumbs .sep { color: var(--muted); }
+  .crumbs b { font-weight: 600; }
+  .icon-btn {
+    margin-left: auto; width: 32px; height: 32px; padding: 0;
+    border: 1px solid var(--line); border-radius: 8px; background: var(--panel);
+    color: var(--ink); font-size: 15px; cursor: pointer;
+  }
+  .icon-btn:hover { border-color: var(--accent); color: var(--accent-ink); }
+  .page { max-width: 1020px; margin: 0 auto; padding: 20px 16px 60px; display: grid; gap: 14px; }
+  h1 { margin: 0; font: 700 25px/1.2 Georgia, "Times New Roman", serif; }
+  .lead { margin: 6px 0 0; color: var(--muted); font-size: 12.5px; line-height: 1.5; }
+  .card {
+    background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 13px;
+  }
+  .field-label { display: block; margin: 0 0 7px; font-size: 11.5px; font-weight: 600; color: var(--muted); }
+  textarea.paste {
+    display: block; width: 100%; min-height: 190px; resize: vertical; outline: none;
+    padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px;
+    background: var(--bg-elev); color: var(--ink);
+    font: 12.5px/1.6 ui-monospace, Consolas, monospace;
+  }
+  textarea.paste:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+  .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; margin-top: 9px; }
+  .btn {
+    display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+    border: 1px solid var(--line); border-radius: 8px; background: var(--bg-elev); color: var(--ink);
+    cursor: pointer;
+  }
+  .btn:hover { border-color: var(--accent); color: var(--accent-ink); }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .btn.primary:hover { filter: brightness(1.06); color: #fff; }
+  .btn.small { padding: 5px 10px; font-size: 12px; line-height: 1.25; }
+  .btn:disabled { opacity: .5; cursor: default; }
+  .stat { margin-left: auto; color: var(--muted); font-size: 11.5px; }
+  .preview-head {
+    display: flex; flex-wrap: wrap; gap: 8px; align-items: baseline; justify-content: space-between;
+    margin-bottom: 9px; color: var(--muted); font-size: 11.5px;
+  }
+  .preview-head span:first-child { font-weight: 600; color: var(--ink); font-size: 12px; }
+  .preview {
+    overflow-x: auto; padding: 16px 20px; border-radius: 10px;
+    background: #1f2124; color: #f2f3f5;
+    font: 14px/1.55 "Segoe UI", system-ui, -apple-system, Roboto, Arial, sans-serif;
+  }
+  .pv-empty { color: #9aa0a6; font-size: 13px; }
+  .pv-title { margin: 0 0 6px; font-size: 19px; font-weight: 700; color: #f2f3f5; }
+  .pv-sub { margin: 0 0 4px; font-size: 13.5px; font-weight: 600; color: #c7ccd1; }
+  .pv-text { margin: 0 0 2px; font-size: 13.5px; color: #d5d9dd; }
+  .pv-list { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 2px; }
+  .pv-item { display: flex; flex-wrap: wrap; align-items: baseline; gap: 5px; padding: 1px 0; font-size: 13.5px; }
+  .pv-num, .pv-src { color: #9aa0a6; }
+  .pv-cat, .pv-rar { font-weight: 700; }
+  .pv-cat .br, .pv-rar .br { color: #8f959c; font-weight: 400; }
+  .pv-name { color: #f2f3f5; font-weight: 500; }
+  .pv-amt { color: #f2f3f5; font-weight: 600; }
+  .toast {
+    position: fixed; left: 50%; bottom: 18px; z-index: 20;
+    transform: translate(-50%, 12px); opacity: 0; pointer-events: none;
+    max-width: calc(100vw - 32px); padding: 8px 13px; border-radius: 10px;
+    background: #22262b; color: #f2f3f5; font-size: 12px;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, .28);
+    transition: opacity .18s, transform .18s;
+  }
+  .toast.show { opacity: 1; transform: translate(-50%, 0); }
+  @media (max-width: 560px) {
+    .page { padding: 14px 10px 50px; }
+    h1 { font-size: 21px; }
+    .preview { padding: 12px 13px; }
+  }
+</style>
 </head>
 <body>
-<div class="app">
-  <aside class="sidebar" id="sidebar">
-    <div class="brand">
-      <div class="brand-mark" aria-hidden="true">☑</div>
-      <div>
-        <div class="brand-title">Эон Света</div>
-        <div class="brand-sub">Чек-лист рецептов</div>
-      </div>
+<header class="topbar">
+  <div class="crumbs"><a href="index.html">Справочник</a><span class="sep">/</span><b>Showoff</b></div>
+  <button class="icon-btn" id="themeBtn" type="button" aria-label="Переключить тему">☾</button>
+</header>
+
+<main class="page">
+  <section>
+    <h1>Содержимое сундуков</h1>
+    <p class="lead">Вставьте текст со списком (можно 100+ строк) — страница построит список и соберёт его в одну картинку для Discord.</p>
+  </section>
+
+  <section class="card">
+    <label class="field-label" for="sourceText">Текст списка</label>
+    <textarea id="sourceText" class="paste" spellcheck="false" placeholder="Вставьте сюда строки, например:&#10;Все сундуки&#10;— Сундук No2 — 54/46 (своб./зан.)&#10;1. Сундук No2 · [Ore] Золото шутов [Д] x594&#10;2. Сундук No2 · [Ore] Титанит [Д] x240"></textarea>
+    <div class="toolbar">
+      <button class="btn primary small" id="downloadBtn" type="button" title="Собрать список в одно изображение (WebP, при необходимости PNG)">Скачать картинку</button>
+      <button class="btn small" id="copyBtn" type="button" title="Скопировать картинку в буфер обмена">Копировать</button>
+      <button class="btn small" id="clearBtn" type="button">Очистить</button>
+      <span class="stat" id="stat"></span>
     </div>
+  </section>
 
-    <button class="add-btn" id="addBtn" type="button"><span aria-hidden="true">＋</span> Добавить рецепты</button>
-
-    <div class="search-box">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="M16.5 16.5 21 21"></path></svg>
-      <input id="search" type="search" placeholder="Поиск: название, ресурс, №…" autocomplete="off" spellcheck="false">
-      <kbd>/</kbd>
+  <section class="card">
+    <div class="preview-head">
+      <span>Предпросмотр</span>
+      <span>Картинка собирается в тёмной теме — как в Discord</span>
     </div>
+    <div class="preview" id="preview"></div>
+  </section>
+</main>
 
-    <div class="filters" role="group" aria-label="Фильтр рецептов">
-      <button class="chip-btn" type="button" data-filter="all">Все <span id="fAllCount">0</span></button>
-      <button class="chip-btn" type="button" data-filter="active">В работе <span id="fActiveCount">0</span></button>
-      <button class="chip-btn" type="button" data-filter="done">Готово <span id="fDoneCount">0</span></button>
-    </div>
-
-    <div class="list-summary"><span>Рецепты</span><span id="listSummary">0 готово</span></div>
-    <div class="recipe-list" id="recipeList"></div>
-
-    <div class="sidebar-foot">
-      <div class="foot-btns">
-        <button class="ghost-btn" id="importBtn" type="button">Импорт</button>
-        <button class="ghost-btn" id="exportBtn" type="button">Экспорт</button>
-      </div>
-      <label class="sum-check"><input type="checkbox" id="importOverwrite"> Перезаписать список при импорте</label>
-      <button class="ghost-btn deleted-btn" id="deletedBtn" type="button">Удалённые за сегодня <span id="deletedCount">0</span></button>
-      <div class="storage-note">Сохраняется в этом браузере</div>
-    </div>
-  </aside>
-
-  <div class="scrim" id="scrim"></div>
-
-  <main class="main">
-    <header class="topbar">
-      <button class="icon-btn" id="menuBtn" type="button" aria-label="Открыть список рецептов">☰</button>
-      <div class="crumbs"><a href="index.html">Справочник</a><span class="sep">/</span><b>Чек-лист рецептов</b></div>
-      <button class="icon-btn" id="themeBtn" type="button" title="Тёмная тема" aria-label="Переключить тему">☾</button>
-    </header>
-    <div class="view-bar">
-      <div class="view-switch" role="tablist" aria-label="Разделы чек-листа">
-        <button class="view-tab" type="button" role="tab" data-view="recipes" aria-selected="true">Рецепты</button>
-        <button class="view-tab" type="button" role="tab" data-view="summary" aria-selected="false">Сводка ресурсов</button>
-        <button class="view-tab" type="button" role="tab" data-view="inventory" aria-selected="false">Инвентарь</button>
-      </div>
-    </div>
-    <button class="btn primary" id="exportShowoff" type="button" title="Скопировать первые 100 записей списка в одно изображение">Скопировать список в изображение</button>
-    <section class="detail" id="detail" tabindex="-1"></section>
-  </main>
-</div>
-
-<dialog class="modal" id="modal"></dialog>
-<input type="file" id="importFile" accept=".json,application/json" hidden>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-<script src="js/core/util.js?v=9"></script>
-<script src="data/site-data.js?v=9"></script>
-<script src="js/checklist/config.js?v=9"></script>
-<script src="js/checklist/utils.js?v=9"></script>
-<script src="js/checklist/atlas.js?v=9"></script>
-<script src="js/checklist/parser.js?v=9"></script>
-<script src="js/checklist/store.js?v=9"></script>
-<script src="js/checklist/app.js?v=9"></script>
 <script>
 (function () {
-  function collectRows() {
-    return Array.from(document.querySelectorAll('.ri')).slice(0, 100).map(function (el) {
-      return (el.innerText || '').replace(/\s+/g, ' ').trim();
-    }).filter(Boolean);
-  }
-  document.getElementById('exportShowoff').addEventListener('click', function () {
-    var lines = collectRows();
-    if (!lines.length) { alert('Список пуст'); return; }
-    var canvas = document.createElement('canvas');
-    var lineHeight = 24;
-    canvas.width = 800;
-    canvas.height = Math.max(120, lines.length * lineHeight + 40);
-    var ctx = canvas.getContext('2d');
-    ctx.fillStyle = '#fff';
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
-    ctx.fillStyle = '#000';
-    ctx.font = '16px sans-serif';
-    lines.forEach(function (line, i) {
-      ctx.fillText(line, 10, 20 + i * lineHeight);
+  'use strict';
+
+  function $(sel) { return document.querySelector(sel); }
+
+  var CAT_COLORS = {
+    Ore: '#e8b25a',
+    Res: '#63c9a8',
+    Core: '#b98cf0',
+    Fish: '#62c2f2',
+    Meat: '#e38a7a',
+    Sm: '#c9a4ff',
+    Herb: '#86d36e',
+    Food: '#e6c15a',
+    Rep: '#9fb0c3'
+  };
+  var RARITY_COLORS = {
+    'Д': '#8fd67a',
+    'Б': '#d8a176',
+    'С': '#cfd8e3',
+    'З': '#f0c75a',
+    'Н': '#6fd1f5'
+  };
+
+  var BG = '#1f2124';
+  var INK = '#f2f3f5';
+  var MUTED = '#9aa0a6';
+  var BRACKET = '#8f959c';
+  var SUB = '#c7ccd1';
+  var TEXT = '#d5d9dd';
+  var FONT = '"Segoe UI", system-ui, -apple-system, Roboto, Arial, sans-serif';
+
+  var PAD_X = 26;
+  var PAD_Y = 22;
+
+  function esc(value) {
+    return String(value).replace(/[&<>"']/g, function (ch) {
+      return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch];
     });
-    function finish(blob) {
-      if (!blob) { alert('Не удалось создать изображение'); return; }
-      var url = URL.createObjectURL(blob);
-      var a = document.createElement('a');
-      a.href = url;
-      a.download = blob.type === 'image/webp' ? 'showoff.webp' : 'showoff.png';
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+  }
+
+  function parseItem(line) {
+    var num = '';
+    var rest = line;
+    var m = line.match(/^(\d+)\.\s*(.+)$/);
+    if (m) { num = m[1]; rest = m[2]; }
+    var am = rest.match(/\s*[x×х]\s*(\d+)\s*$/);
+    if (!am) return null;
+    var amount = am[1];
+    rest = rest.slice(0, am.index);
+    var catStart = rest.indexOf('[');
+    if (catStart < 0) return null;
+    var catEnd = rest.indexOf(']', catStart);
+    if (catEnd < 0) return null;
+    var rarStart = rest.lastIndexOf('[');
+    if (rarStart <= catEnd) return null;
+    var rarEnd = rest.indexOf(']', rarStart);
+    if (rarEnd < 0) return null;
+    var cat = rest.slice(catStart + 1, catEnd).trim();
+    var rarity = rest.slice(rarStart + 1, rarEnd).trim();
+    var name = rest.slice(catEnd + 1, rarStart).trim();
+    var source = rest.slice(0, catStart).trim().replace(/[·•|:,\s-]+$/g, '').trim();
+    if (!cat || !rarity || !name) return null;
+    return { type: 'item', num: num, source: source, cat: cat, name: name, rarity: rarity, amount: amount };
+  }
+
+  function parseText(text) {
+    var lines = String(text || '').split(/\r?\n/).map(function (line) { return line.trim(); }).filter(Boolean);
+    var blocks = [];
+    var items = 0;
+    lines.forEach(function (line, index) {
+      var item = parseItem(line);
+      if (item) {
+        blocks.push(item);
+        items++;
+        return;
+      }
+      if (index === 0 && !/^[-—–]/.test(line)) blocks.push({ type: 'title', text: line });
+      else if (/^[-—–]/.test(line)) blocks.push({ type: 'sub', text: line });
+      else blocks.push({ type: 'text', text: line });
+    });
+    return { blocks: blocks, items: items, lines: lines.length };
+  }
+
+  function measureSegments(measure, segments, baseSize) {
+    var out = [];
+    var width = 0;
+    segments.forEach(function (seg) {
+      var size = seg.size || baseSize;
+      var weight = seg.weight || 400;
+      measure.font = weight + ' ' + size + 'px ' + FONT;
+      var w = measure.measureText(seg.text).width;
+      out.push({ text: seg.text, color: seg.color, weight: weight, size: size, width: w });
+      width += w;
+    });
+    return { segs: out, width: width };
+  }
+
+  function buildLayout(parsed) {
+    var measure = document.createElement('canvas').getContext('2d');
+    var blocks = [];
+    var maxWidth = 0;
+    var y = PAD_Y;
+
+    parsed.blocks.forEach(function (b) {
+      if (b.type === 'title') {
+        var t = measureSegments(measure, [{ text: b.text, color: INK, weight: 700, size: 21 }], 21);
+        blocks.push({ segs: t.segs, x: PAD_X, y: y + 21 });
+        y += 32 + 8;
+        maxWidth = Math.max(maxWidth, t.width);
+      } else if (b.type === 'sub') {
+        var s = measureSegments(measure, [{ text: b.text, color: SUB, weight: 600, size: 14 }], 14);
+        blocks.push({ segs: s.segs, x: PAD_X, y: y + 16 });
+        y += 24;
+        maxWidth = Math.max(maxWidth, s.width);
+      } else if (b.type === 'text') {
+        var p = measureSegments(measure, [{ text: b.text, color: TEXT, weight: 400, size: 14 }], 14);
+        blocks.push({ segs: p.segs, x: PAD_X, y: y + 16 });
+        y += 24;
+        maxWidth = Math.max(maxWidth, p.width);
+      } else if (b.type === 'item') {
+        var catColor = CAT_COLORS[b.cat] || '#c7ccd1';
+        var rarColor = RARITY_COLORS[b.rarity] || '#c7ccd1';
+        var segsIn = [];
+        if (b.num) segsIn.push({ text: b.num + '. ', color: MUTED });
+        if (b.source) segsIn.push({ text: b.source + ' · ', color: MUTED });
+        segsIn.push({ text: '[', color: BRACKET });
+        segsIn.push({ text: b.cat, color: catColor, weight: 700 });
+        segsIn.push({ text: '] ', color: BRACKET });
+        segsIn.push({ text: b.name, color: INK, weight: 500 });
+        segsIn.push({ text: ' [', color: BRACKET });
+        segsIn.push({ text: b.rarity, color: rarColor, weight: 700 });
+        segsIn.push({ text: '] ', color: BRACKET });
+        segsIn.push({ text: 'x' + b.amount, color: INK, weight: 600 });
+        var row = measureSegments(measure, segsIn, 14.5);
+        blocks.push({ segs: row.segs, x: PAD_X, y: y + 18 });
+        y += 27;
+        maxWidth = Math.max(maxWidth, row.width);
+      }
+    });
+
+    return {
+      blocks: blocks,
+      width: Math.max(440, Math.ceil(maxWidth + PAD_X * 2)),
+      height: Math.ceil(y + PAD_Y)
+    };
+  }
+
+  function renderCanvas(layout) {
+    var scale = 2;
+    if (layout.height * scale > 15800) scale = Math.max(1, 15800 / layout.height);
+    var canvas = document.createElement('canvas');
+    canvas.width = Math.ceil(layout.width * scale);
+    canvas.height = Math.ceil(layout.height * scale);
+    var ctx = canvas.getContext('2d');
+    ctx.scale(scale, scale);
+    ctx.fillStyle = BG;
+    ctx.fillRect(0, 0, layout.width, layout.height);
+    layout.blocks.forEach(function (block) {
+      var x = block.x;
+      block.segs.forEach(function (seg) {
+        ctx.font = seg.weight + ' ' + seg.size + 'px ' + FONT;
+        ctx.fillStyle = seg.color;
+        ctx.fillText(seg.text, x, block.y);
+        x += seg.width;
+      });
+    });
+    return canvas;
+  }
+
+  function canvasBlob(canvas, type) {
+    return new Promise(function (resolve) { canvas.toBlob(function (blob) { resolve(blob); }, type); });
+  }
+
+  async function imageBlob(canvas, preferWebp) {
+    if (preferWebp) {
+      var webp = await canvasBlob(canvas, 'image/webp');
+      if (webp) return webp;
     }
-    canvas.toBlob(function (blob) {
-      if (blob) { finish(blob); return; }
-      canvas.toBlob(function (blob2) { finish(blob2); }, 'image/png');
-    }, 'image/webp');
+    return canvasBlob(canvas, 'image/png');
+  }
+
+  function renderPreview(parsed) {
+    var preview = $('#preview');
+    var stat = $('#stat');
+    if (!parsed.lines) {
+      preview.innerHTML = '<div class="pv-empty">Вставьте текст в поле выше — здесь появится список.</div>';
+      stat.textContent = '';
+      return;
+    }
+    var html = [];
+    var inList = false;
+    parsed.blocks.forEach(function (b) {
+      if (b.type === 'item') {
+        if (!inList) { html.push('<ul class="pv-list">'); inList = true; }
+        var catColor = CAT_COLORS[b.cat] || '#c7ccd1';
+        var rarColor = RARITY_COLORS[b.rarity] || '#c7ccd1';
+        html.push('<li class="pv-item">' +
+          (b.num ? '<span class="pv-num">' + esc(b.num) + '.</span>' : '') +
+          (b.source ? '<span class="pv-src">' + esc(b.source) + ' ·</span>' : '') +
+          '<span class="pv-cat" style="color:' + catColor + '"><span class="br">[</span>' + esc(b.cat) + '<span class="br">]</span></span>' +
+          '<span class="pv-name">' + esc(b.name) + '</span>' +
+          '<span class="pv-rar" style="color:' + rarColor + '"><span class="br">[</span>' + esc(b.rarity) + '<span class="br">]</span></span>' +
+          '<span class="pv-amt">x' + esc(b.amount) + '</span>' +
+          '</li>');
+      } else {
+        if (inList) { html.push('</ul>'); inList = false; }
+        if (b.type === 'title') html.push('<div class="pv-title">' + esc(b.text) + '</div>');
+        else if (b.type === 'sub') html.push('<div class="pv-sub">' + esc(b.text) + '</div>');
+        else html.push('<div class="pv-text">' + esc(b.text) + '</div>');
+      }
+    });
+    if (inList) html.push('</ul>');
+    preview.innerHTML = html.join('');
+    stat.textContent = 'Элементов: ' + parsed.items + ' · строк: ' + parsed.lines;
+  }
+
+  var toastTimer = null;
+  function toast(message) {
+    var el = $('#toast');
+    el.textContent = message;
+    el.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { el.classList.remove('show'); }, 2400);
+  }
+
+  var sourceText = $('#sourceText');
+  var downloadBtn = $('#downloadBtn');
+  var copyBtn = $('#copyBtn');
+  var clearBtn = $('#clearBtn');
+
+  sourceText.addEventListener('input', function () {
+    renderPreview(parseText(sourceText.value));
   });
+
+  clearBtn.addEventListener('click', function () {
+    sourceText.value = '';
+    renderPreview(parseText(''));
+    sourceText.focus();
+  });
+
+  downloadBtn.addEventListener('click', async function () {
+    var parsed = parseText(sourceText.value);
+    if (!parsed.lines) { toast('Вставьте текст со списком'); return; }
+    var canvas = renderCanvas(buildLayout(parsed));
+    var blob = await imageBlob(canvas, true);
+    if (!blob) { toast('Не удалось создать изображение'); return; }
+    var url = URL.createObjectURL(blob);
+    var link = document.createElement('a');
+    link.href = url;
+    link.download = blob.type === 'image/webp' ? 'showoff.webp' : 'showoff.png';
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(function () { URL.revokeObjectURL(url); }, 1500);
+    toast(blob.type === 'image/webp' ? 'Сохранено в WebP' : 'Сохранено в PNG');
+  });
+
+  copyBtn.addEventListener('click', async function () {
+    var parsed = parseText(sourceText.value);
+    if (!parsed.lines) { toast('Вставьте текст со списком'); return; }
+    if (!navigator.clipboard || !window.ClipboardItem) {
+      toast('Буфер обмена недоступен — скачайте картинку');
+      return;
+    }
+    var canvas = renderCanvas(buildLayout(parsed));
+    try {
+      var png = await canvasBlob(canvas, 'image/png');
+      if (!png) throw new Error('no blob');
+      await navigator.clipboard.write([new ClipboardItem({ 'image/png': png })]);
+      toast('Картинка скопирована в буфер');
+    } catch (err) {
+      toast('Не удалось скопировать — используйте «Скачать картинку»');
+    }
+  });
+
+  renderPreview(parseText(''));
+  if (window.EonTheme) window.EonTheme.bindToggle($('#themeBtn'));
 })();
 </script>
 </body>
