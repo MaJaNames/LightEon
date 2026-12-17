@@ -511,7 +511,7 @@ function summaryEntryHTML(entry) {
     <div class="sum-row">
       <button class="sum-exp" type="button" data-act="sumexp" data-key="${esc(entry.key)}" aria-expanded="${expanded ? 'true' : 'false'}" aria-label="Показать разбивку по рецептам">
         <span class="cat-icon" style="--cat:${info.color}">${catIcon(entry.cat)}</span>
-        <span class="sum-main" data-act="where">
+        <span class="sum-main">
           <span class="sum-name">${esc(parts.base)}${parts.note ? `<span class="soft">${esc(parts.note)}</span>` : ''}${entry.rarity ? rarityBadgeHTML(entry.rarity) : ''}${recipesLabel}</span>
           <span class="sum-sub">${esc(sub)}</span>
           <span class="sum-bar"><i style="width:${pct(entry.got, entry.need)}%"></i></span>
@@ -520,6 +520,7 @@ function summaryEntryHTML(entry) {
       <div class="sum-edit">
         <input class="sum-got" type="number" inputmode="numeric" min="0" max="${MAX_RESOURCE}" value="${entry.got}" data-key="${esc(entry.key)}" aria-label="В инвентаре: ${esc(parts.base)}">
         <span class="sum-nums"><b>${fmt(entry.got)}</b> / ${fmt(entry.need)}</span>
+        <button class="sum-copy" type="button" data-act="sumcopy" data-key="${esc(entry.key)}" title="Копировать данные ресурса (название и локации)">📋</button>
         <button class="sum-caret" type="button" data-act="sumexp" data-key="${esc(entry.key)}" aria-expanded="${expanded ? 'true' : 'false'}" aria-label="Развернуть или свернуть разбивку">▾</button>
       </div>
     </div>
@@ -1135,6 +1136,32 @@ function summaryCopyText(entries) {
     });
     return lines.join('\n');
   }).join('\n\n');
+}
+
+function summaryEntryCopyText(entry) {
+  const lines = [];
+  if (entry.name) lines.push('Название: ' + entry.name);
+  let atlasEntry = null;
+  if (CK.ATLAS) atlasEntry = CK.ATLAS.find((item) => item.key === entry.key) || null;
+  if (atlasEntry) {
+    if (atlasEntry.allLocations) lines.push('Локации: все локации');
+    else if (atlasEntry.locations && atlasEntry.locations.length) lines.push('Локации: ' + atlasEntry.locations.join(', '));
+    else lines.push('Локации: нет данных');
+  }
+  if (entry.recipes && entry.recipes.length) {
+    lines.push('Рецепты: ' + entry.recipes.map(function (part) { return part.recipe.num + ' ' + part.recipe.title; }).join(', '));
+  }
+  return lines.join('\n');
+}
+
+async function copySummaryEntry(entry) {
+  const text = summaryEntryCopyText(entry);
+  try {
+    await navigator.clipboard.writeText(text);
+  } catch (err) {
+    fallbackCopy(text);
+  }
+  toast('Данные ресурса скопированы');
 }
 
 async function copySummaryResources() {
@@ -1791,6 +1818,17 @@ detail.addEventListener('click', (event) => {
   if (action === 'add') { openAdd(); return; }
   if (action === 'demo') { addDemo(); return; }
 
+  if (action === 'sumcopy') {
+    const key = actionEl.dataset.key;
+    let entry = null;
+    try {
+      const entries = filterSummaryEntries(aggregateResources(summaryRecipes()), state.sumQuery, state.summaryHideDone);
+      entry = entries.find((e) => e.key === key) || null;
+    } catch (err) { /* ignore */ }
+    if (!entry) return;
+    copySummaryEntry(entry);
+    return;
+  }
   if (action === 'sumexp') {
     const key = actionEl.dataset.key;
     if (summaryExpanded.has(key)) summaryExpanded.delete(key);

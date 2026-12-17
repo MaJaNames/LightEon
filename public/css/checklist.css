@@ -436,6 +436,11 @@ h2 .count {
 }
 .sum-caret:hover { background: var(--accent-soft); color: var(--accent-ink); }
 .sum-item.open .sum-caret { transform: rotate(180deg); }
+.sum-copy {
+  padding: 2px 6px; border: 0; border-radius: 6px; background: transparent;
+  color: var(--muted); font-size: 12px; cursor: pointer;
+}
+.sum-copy:hover { background: var(--accent-soft); color: var(--accent-ink); }
 .sum-parts { padding: 8px 14px 12px 66px; background: color-mix(in srgb, var(--bg-elev) 60%, transparent); }
 .sum-part { display: flex; align-items: baseline; gap: 10px; padding: 4px 0; font-size: 12px; }
 .sum-part + .sum-part { border-top: 1px dashed var(--line); }
