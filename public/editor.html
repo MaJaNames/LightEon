@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="ru" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#f4f1ea">
+<title>Редактор каталога рецептов — Эон Света</title>
+<link rel="stylesheet" href="css/theme.css?v=1">
+<link rel="stylesheet" href="css/editor.css?v=1">
+<script src="js/core/theme.js?v=1"></script>
+</head>
+<body>
+<div class="editor-shell">
+  <header class="topbar">
+    <a class="back-link" href="checklist.html">← Чек-лист</a>
+    <div class="crumbs"><a href="index.html">Справочник</a><span class="sep">/</span><b>Редактор каталога</b></div>
+    <button class="icon-btn" id="themeBtn" type="button" title="Тёмная тема" aria-label="Переключить тему">☾</button>
+  </header>
+
+  <main class="editor-main">
+    <section class="hero">
+      <div class="kicker">Служебная страница</div>
+      <h1>Редактор каталога рецептов</h1>
+      <p>
+        Вставьте выгрузку рецептов в формате игры.
+        Страница разберёт состав, распределит рецепты по пяти файлам редкости,
+        покажет новые записи и конфликты, а затем соберёт готовые JSON.
+      </p>
+      <div class="hero-steps">
+        <span><b>1</b> Вставить текст</span>
+        <span><b>2</b> Проверить распределение</span>
+        <span><b>3</b> Скачать ZIP и закоммитить</span>
+      </div>
+    </section>
+
+    <section class="panel">
+      <div class="panel-head">
+        <div>
+          <h2>1. Текст рецептов</h2>
+          <p class="panel-sub">Заголовок вида «Рецепт 484. [Inst] Название [Д]», строки состава и эфира.</p>
+        </div>
+        <div class="panel-actions">
+          <button class="btn ghost" id="sampleBtn" type="button">Пример</button>
+          <button class="btn ghost" id="clearBtn" type="button">Очистить</button>
+        </div>
+      </div>
+
+      <label class="sr-only" for="recipeText">Текст рецептов</label>
+      <textarea id="recipeText" spellcheck="false" autocomplete="off"
+        placeholder="Рецепт 9001. [Pot] Пример нового рецепта [Д]&#10;:efir: Эфир: 0&#10;:Leaf_Coin:[Herb] Росник дорожный (20)&#10;:Leaf_Coin:[Res] Эссенция эфира (Дерево) (50)"></textarea>
+
+      <div class="toolbar">
+        <button class="btn primary" id="parseBtn" type="button">Разобрать и распределить</button>
+        <label class="field">
+          <span>Если номер уже есть</span>
+          <select id="conflictMode">
+            <option value="update">Обновить рецепт</option>
+            <option value="skip">Пропустить конфликт</option>
+            <option value="new">Добавить только новые</option>
+          </select>
+        </label>
+      </div>
+      <p class="hint">Ctrl+Enter — разобрать. Черновик текста сохраняется в этом браузере.</p>
+    </section>
+
+    <section class="panel" id="loadPanel">
+      <div class="panel-head">
+        <div>
+          <h2>Текущий каталог</h2>
+          <p class="panel-sub">Пять JSON из <code>public/data/recipes/</code>. По ним определяются занятые номера.</p>
+        </div>
+        <div class="panel-actions">
+          <button class="btn ghost" id="reloadBtn" type="button">Перезагрузить</button>
+          <label class="btn ghost file-btn">
+            Загрузить JSON
+            <input type="file" id="jsonFiles" accept=".json,application/json" multiple hidden>
+          </label>
+        </div>
+      </div>
+      <div class="load-status" id="loadStatus" aria-live="polite">Загрузка текущих файлов…</div>
+      <div class="load-files" id="loadFiles"></div>
+      <p class="hint" id="loadHint" hidden></p>
+    </section>
+
+    <section class="panel hidden" id="resultPanel">
+      <div class="panel-head">
+        <div>
+          <h2>2. Проверка</h2>
+          <p class="panel-sub">Что добавится, обновится или будет пропущено.</p>
+        </div>
+        <div class="panel-actions">
+          <button class="btn ghost" id="togglePreview" type="button">Свернуть всё</button>
+        </div>
+      </div>
+      <div class="summary" id="summary"></div>
+      <div id="notices"></div>
+      <div id="preview"></div>
+    </section>
+
+    <section class="panel hidden" id="exportPanel">
+      <div class="panel-head">
+        <div>
+          <h2>3. Файлы и коммит</h2>
+          <p class="panel-sub">Скачайте ZIP, распакуйте в <code>public/data/recipes/</code> и запустите скрипт.</p>
+        </div>
+        <div class="panel-actions">
+          <button class="btn primary" id="downloadZip" type="button">Скачать ZIP</button>
+          <button class="btn ghost" id="downloadAll" type="button">Скачать по отдельности</button>
+        </div>
+      </div>
+      <div id="exportWarning"></div>
+      <div class="file-grid" id="fileCards"></div>
+
+      <div class="commit-box">
+        <h3>Коммит и публикация</h3>
+        <ol class="commit-steps">
+          <li>Распакуйте ZIP в <code>public/data/recipes/</code> с заменой файлов.</li>
+          <li>Проверьте <code>git status --short</code>: должны измениться только пять JSON.</li>
+          <li>Запустите скрипт из корня репозитория — он проверит JSON и закоммитит только каталог.</li>
+        </ol>
+        <label class="field wide">
+          <span>Сообщение коммита</span>
+          <input id="commitMessage" type="text" autocomplete="off" spellcheck="false">
+        </label>
+        <pre class="command"><code id="commitCommand"></code></pre>
+        <div class="toolbar">
+          <button class="btn ghost" id="copyCommand" type="button">Копировать команду</button>
+          <button class="btn ghost" id="copyGit" type="button">Копировать git-команды</button>
+        </div>
+        <p class="hint">
+          Скрипт: <code>tools/commit_recipes.ps1</code> (локальный, не публикуется на сайте).
+          Он проверяет номера и редкости, стейджит только <code>public/data/recipes/*.json</code>,
+          делает коммит и push в <code>origin main</code>. Для проверки без коммита: <code>-DryRun</code>.
+        </p>
+      </div>
+    </section>
+  </main>
+</div>
+
+<dialog class="json-dialog" id="jsonDialog">
+  <div class="dialog-head">
+    <h3 id="jsonTitle">JSON</h3>
+    <div class="dialog-actions">
+      <button class="btn ghost" id="copyDialogJson" type="button">Копировать</button>
+      <button class="btn ghost" id="closeDialog" type="button">Закрыть</button>
+    </div>
+  </div>
+  <pre id="jsonBody"></pre>
+</dialog>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script src="js/core/util.js?v=1"></script>
+<script src="js/checklist/config.js?v=18"></script>
+<script src="js/checklist/utils.js?v=18"></script>
+<script src="js/checklist/parser.js?v=18"></script>
+<script src="js/editor.js?v=1"></script>
+</body>
+</html>
