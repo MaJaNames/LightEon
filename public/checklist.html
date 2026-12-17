@@ -6,9 +6,9 @@
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="#f4f1ea">
 <title>Чек-лист рецептов — Эон Света</title>
-<link rel="stylesheet" href="css/theme.css?v=5">
-<link rel="stylesheet" href="css/checklist.css?v=5">
-<script src="js/core/theme.js?v=5"></script>
+<link rel="stylesheet" href="css/theme.css?v=6">
+<link rel="stylesheet" href="css/checklist.css?v=6">
+<script src="js/core/theme.js?v=6"></script>
 </head>
 <body>
 <div class="app">
@@ -43,6 +43,7 @@
         <button class="ghost-btn" id="importBtn" type="button">Импорт</button>
         <button class="ghost-btn" id="exportBtn" type="button">Экспорт</button>
       </div>
+      <button class="ghost-btn deleted-btn" id="deletedBtn" type="button">Удалённые за сегодня <span id="deletedCount">0</span></button>
       <div class="storage-note">Сохраняется в этом браузере</div>
     </div>
   </aside>
@@ -70,13 +71,13 @@
 <input type="file" id="importFile" accept=".json,application/json" hidden>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-<script src="js/core/util.js?v=5"></script>
-<script src="data/site-data.js?v=5"></script>
-<script src="js/checklist/config.js?v=5"></script>
-<script src="js/checklist/utils.js?v=5"></script>
-<script src="js/checklist/atlas.js?v=5"></script>
-<script src="js/checklist/parser.js?v=5"></script>
-<script src="js/checklist/store.js?v=5"></script>
-<script src="js/checklist/app.js?v=5"></script>
+<script src="js/core/util.js?v=6"></script>
+<script src="data/site-data.js?v=6"></script>
+<script src="js/checklist/config.js?v=6"></script>
+<script src="js/checklist/utils.js?v=6"></script>
+<script src="js/checklist/atlas.js?v=6"></script>
+<script src="js/checklist/parser.js?v=6"></script>
+<script src="js/checklist/store.js?v=6"></script>
+<script src="js/checklist/app.js?v=6"></script>
 </body>
 </html>

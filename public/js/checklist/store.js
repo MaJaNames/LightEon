@@ -60,9 +60,52 @@ function toggleFilterList(current, value, allowed) {
   return normalizeFilterList([...set], allowed);
 }
 
+function localDayKey(value) {
+  const date = new Date(Number(value) || 0);
+  if (Number.isNaN(date.getTime())) return '';
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+}
+
+function isToday(value) {
+  return localDayKey(value) === localDayKey(Date.now());
+}
+
+function normalizeDeletedList(raw) {
+  if (!Array.isArray(raw)) return [];
+  return raw.map((entry) => {
+    if (!entry || typeof entry !== 'object') return null;
+    const deletedAt = Number(entry.deletedAt) || 0;
+    if (!deletedAt || !isToday(deletedAt)) return null;
+    const source = entry.recipe && typeof entry.recipe === 'object' ? entry.recipe : null;
+    if (!source) return null;
+    return {
+      archiveId: String(entry.archiveId || '').trim() || uid(),
+      deletedAt,
+      recipe: normalizeRecipe(source)
+    };
+  }).filter(Boolean);
+}
+
+function todayDeleted() {
+  state.deleted = normalizeDeletedList(state.deleted);
+  return state.deleted;
+}
+
+function recipeTitleKey(title) {
+  return String(title || '').replace(/\s+/g, ' ').trim().toLowerCase();
+}
+
+function findRecipeMatch(parsed) {
+  if (!parsed) return null;
+  const num = Math.max(0, Math.floor(Number(parsed.num) || 0));
+  const titleKey = recipeTitleKey(parsed.title);
+  return state.recipes.find((recipe) => recipe.num === num && recipeTitleKey(recipe.title) === titleKey) || null;
+}
+
 function blankState() {
   return {
     recipes: [],
+    deleted: [],
     inventory: {},
     selectedId: null,
     filter: 'all',
@@ -131,6 +174,7 @@ function loadState() {
         });
         const loaded = {
           recipes,
+          deleted: normalizeDeletedList(data.deleted),
           inventory,
           selectedId: data.selectedId || null,
           filter: ['all', 'active', 'done'].includes(data.filter) ? data.filter : 'all',
@@ -162,6 +206,7 @@ function saveState() {
     localStorage.setItem(STORAGE_KEY, JSON.stringify({
       version: 1,
       recipes: state.recipes,
+      deleted: todayDeleted(),
       inventory: state.inventory,
       selectedId: state.selectedId,
       filter: state.filter,
@@ -203,7 +248,7 @@ function stats(recipe) {
 }
 
 function mergeParsed(parsed) {
-  const existing = state.recipes.find((recipe) => recipe.num === parsed.num);
+  const existing = findRecipeMatch(parsed);
   if (existing) {
     existing.type = parsed.type || existing.type;
     existing.title = parsed.title || existing.title;
@@ -238,7 +283,7 @@ function normalizeIncoming(raw) {
 }
 
 function mergeImported(parsed) {
-  const existing = state.recipes.find((recipe) => recipe.num === parsed.num);
+  const existing = findRecipeMatch(parsed);
   if (existing) {
     existing.type = parsed.type || existing.type;
     existing.title = parsed.title || existing.title;
@@ -266,6 +311,7 @@ function mergeImported(parsed) {
     state, invAmount, setInvAmount, buildInventory, syncRecipeFromInventory,
     syncAllFromInventory, blankState, normalizeRecipe, loadState, saveState,
     normalizeFilterList, toggleFilterList,
+    recipeTitleKey, findRecipeMatch, todayDeleted, normalizeDeletedList,
     stats, mergeParsed, normalizeIncoming, mergeImported
   });
 })(window);

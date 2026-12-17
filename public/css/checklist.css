@@ -92,12 +92,23 @@ a { color: var(--accent-ink); }
   font-size: 10.5px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted);
 }
 .recipe-list { flex: 1; overflow: auto; padding: 2px 10px 16px; scrollbar-width: thin; }
+.ri-wrap { position: relative; }
 .ri {
   display: grid; grid-template-columns: 46px minmax(0, 1fr) 38px; gap: 10px; align-items: center;
-  width: 100%; margin-bottom: 2px; padding: 9px 10px; border: 1px solid transparent;
+  width: 100%; margin-bottom: 2px; padding: 9px 38px 9px 10px; border: 1px solid transparent;
   border-radius: 10px; background: transparent; text-align: left; color: var(--ink);
 }
 .ri:hover { background: var(--accent-soft); }
+.ri-del {
+  position: absolute; top: 50%; right: 6px; transform: translateY(-50%);
+  width: 24px; height: 24px; display: grid; place-items: center; z-index: 1;
+  border: 0; border-radius: 6px; background: transparent; color: var(--muted);
+  font-size: 12px; line-height: 1; cursor: pointer; opacity: .65;
+  transition: opacity .15s, background .15s, color .15s;
+}
+.ri-wrap:hover .ri-del, .ri-wrap:focus-within .ri-del { opacity: 1; }
+.ri-del:hover, .ri-del:focus-visible { background: var(--danger-soft); color: var(--danger); outline: none; }
+.ri-del:focus-visible { box-shadow: 0 0 0 2px color-mix(in srgb, var(--danger) 35%, transparent); }
 .ri.active { background: var(--panel); border-color: var(--line); box-shadow: 0 2px 8px rgba(40, 32, 22, .05); }
 .ri.active .ri-num { background: var(--accent); border-color: var(--accent); color: #fff8ea; }
 .ri-num {
@@ -138,6 +149,13 @@ a { color: var(--accent-ink); }
   font-size: 12px;
 }
 .ghost-btn:hover { border-color: var(--accent); color: var(--accent-ink); }
+.deleted-btn { display: flex; align-items: center; justify-content: center; gap: 6px; width: 100%; cursor: pointer; }
+.deleted-btn span {
+  min-width: 20px; padding: 1px 6px; border-radius: 99px;
+  border: 1px solid var(--line); background: var(--code-bg); color: var(--muted);
+  font: 600 10.5px/1.5 ui-monospace, Consolas, monospace;
+}
+.deleted-btn:hover span { border-color: var(--accent); color: var(--accent-ink); }
 .storage-note { display: flex; align-items: center; gap: 6px; font-size: 10.5px; color: var(--muted); }
 .storage-note::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--good); flex: none; }
 .storage-note.bad { color: var(--danger); }
@@ -635,6 +653,20 @@ label.field input:focus, label.field select:focus, .edit-row input:focus, .edit-
 .edit-row .del { width: 30px; height: 30px; color: var(--danger); font-size: 13px; }
 .edit-row .del:hover { background: var(--danger-soft); color: var(--danger); }
 .edit-add { margin-top: 4px; }
+.del-list { display: flex; flex-direction: column; gap: 6px; }
+.del-row {
+  display: grid; grid-template-columns: 46px minmax(0, 1fr) auto; gap: 10px; align-items: center;
+  padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg-elev);
+}
+.del-num {
+  width: 42px; height: 42px; border-radius: 9px; display: grid; place-items: center;
+  border: 1px solid var(--line); background: var(--panel); color: var(--muted);
+  font: 600 12px/1 ui-monospace, Consolas, monospace; font-variant-numeric: tabular-nums;
+}
+.del-main { min-width: 0; }
+.del-title { font-size: 13.5px; font-weight: 600; line-height: 1.3; overflow-wrap: anywhere; }
+.del-meta { margin-top: 2px; font-size: 10.5px; color: var(--muted); }
+.del-empty { padding: 22px 12px; text-align: center; color: var(--muted); font-size: 13px; }
 
 /* ---------- Тост ---------- */
 .toast {
@@ -691,6 +723,8 @@ label.field input:focus, label.field select:focus, .edit-row input:focus, .edit-
   .sum-controls { gap: 8px; }
   .sum-scope { flex: 1 1 auto; }
   .sum-scope button { flex: 1; padding: 6px 7px; }
+  .del-row { grid-template-columns: 40px minmax(0, 1fr); }
+  .del-row .btn { grid-column: 1 / -1; justify-self: end; }
 }
 @media print {
   .sidebar, .topbar, .view-bar, .actions, .toast, .scrim { display: none !important; }

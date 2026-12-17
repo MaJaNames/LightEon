@@ -14,7 +14,8 @@ const {
   craftCalcHTML, craftMetaText,
   state, invAmount, setInvAmount, buildInventory, syncRecipeFromInventory,
   syncAllFromInventory, blankState, normalizeRecipe, loadState, saveState,
-  toggleFilterList, stats, mergeParsed, normalizeIncoming, mergeImported, parseRecipes, recipeToText
+  toggleFilterList, recipeTitleKey, findRecipeMatch, todayDeleted,
+  stats, mergeParsed, normalizeIncoming, mergeImported, parseRecipes, recipeToText
 } = CK;
 
 const detail = $('#detail');
@@ -71,17 +72,24 @@ function selectFirstVisible() {
   if (list.length && !list.some((recipe) => recipe.id === state.selectedId)) {
     state.selectedId = list[0].id;
     if (state.view === 'recipes') {
-      try { history.replaceState(null, '', `#${list[0].num}`); } catch (err) { /* ignore */ }
+      try { history.replaceState(null, '', recipeHash(list[0])); } catch (err) { /* ignore */ }
     }
     return true;
   }
   return false;
 }
 
+function recipeHash(recipe) {
+  const duplicate = state.recipes.some((item) => item.id !== recipe.id && item.num === recipe.num);
+  return duplicate ? `#${recipe.num}~${recipe.id}` : `#${recipe.num}`;
+}
+
 function renderList() {
   const all = state.recipes.length;
   const counted = countedRecipes();
   const done = counted.filter((recipe) => stats(recipe).ready).length;
+  const deletedCountEl = $('#deletedCount');
+  if (deletedCountEl) deletedCountEl.textContent = todayDeleted().length;
   $('#fAllCount').textContent = all;
   $('#fActiveCount').textContent = counted.length - done;
   $('#fDoneCount').textContent = done;
@@ -117,15 +125,18 @@ function renderList() {
       ? '<span class="ri-excluded" title="Исключён из расчётов">⦸</span>'
       : '';
     const active = state.view === 'recipes' && recipe.id === state.selectedId;
-    return `<button class="ri${active ? ' active' : ''}${s.ready ? ' ready' : ''}${recipe.excluded ? ' excluded' : ''}" type="button" data-id="${esc(recipe.id)}">
-      <span class="ri-num">${esc(recipe.num)}</span>
-      <span class="ri-main">
-        <span class="ri-title">${excludedMark}${sumMark}${esc(recipe.title)}</span>
-        <span class="ri-meta">${meta}${craftMark}<span>${s.ready ? '· ✓ готов' : `· ${fmt(s.got)} / ${fmt(s.total)}`}</span></span>
-        <span class="ri-bar"><i style="width:${s.pct}%"></i></span>
-      </span>
-      <span class="ri-pct">${s.pct}%</span>
-    </button>`;
+    return `<div class="ri-wrap">
+      <button class="ri${active ? ' active' : ''}${s.ready ? ' ready' : ''}${recipe.excluded ? ' excluded' : ''}" type="button" data-id="${esc(recipe.id)}">
+        <span class="ri-num">${esc(recipe.num)}</span>
+        <span class="ri-main">
+          <span class="ri-title">${excludedMark}${sumMark}${esc(recipe.title)}</span>
+          <span class="ri-meta">${meta}${craftMark}<span>${s.ready ? '· ✓ готов' : `· ${fmt(s.got)} / ${fmt(s.total)}`}</span></span>
+          <span class="ri-bar"><i style="width:${s.pct}%"></i></span>
+        </span>
+        <span class="ri-pct">${s.pct}%</span>
+      </button>
+      <button class="ri-del" type="button" data-del-id="${esc(recipe.id)}" title="Удалить рецепт" aria-label="Удалить рецепт «${esc(recipe.title)}»">✕</button>
+    </div>`;
   }).join('');
   listEl.scrollTop = scrollTop;
 }
@@ -350,7 +361,7 @@ function syncHash() {
       return;
     }
     const recipe = selectedRecipe();
-    if (recipe) history.replaceState(null, '', `#${recipe.num}`);
+    if (recipe) history.replaceState(null, '', recipeHash(recipe));
     else history.replaceState(null, '', location.pathname + location.search);
   } catch (err) { /* file:// может запретить */ }
 }
@@ -1113,15 +1124,93 @@ async function copySummaryResources() {
 }
 
 function deleteRecipe(recipe) {
-  if (!window.confirm(`Удалить рецепт «${recipe.title}» из чек-листа?`)) return;
-  state.recipes = state.recipes.filter((item) => item.id !== recipe.id);
-  state.selectedId = null;
+  if (!recipe) return;
+  const idx = state.recipes.findIndex((item) => item.id === recipe.id);
+  if (idx < 0) return;
+  state.deleted = todayDeleted();
+  state.deleted.push({
+    archiveId: uid(),
+    deletedAt: Date.now(),
+    recipe: normalizeRecipe(recipe)
+  });
+  state.recipes.splice(idx, 1);
+  if (state.selectedId === recipe.id) state.selectedId = null;
   saveState();
   renderAll();
   if (!state.recipes.length) {
     try { history.replaceState(null, '', location.pathname + location.search); } catch (err) { /* ignore */ }
   }
-  toast('Рецепт удалён');
+  toast('Рецепт удалён — можно вернуть до конца дня');
+}
+
+function deletedTimeText(timestamp) {
+  try {
+    return new Date(timestamp).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
+  } catch (err) {
+    return '';
+  }
+}
+
+function restoreDeleted(archiveId) {
+  const list = todayDeleted();
+  const idx = list.findIndex((entry) => entry.archiveId === archiveId);
+  if (idx < 0) {
+    renderList();
+    modal.close();
+    return;
+  }
+  const [entry] = list.splice(idx, 1);
+  const recipe = normalizeRecipe(entry.recipe);
+  if (state.recipes.some((item) => item.id === recipe.id)) recipe.id = uid();
+  syncRecipeFromInventory(recipe);
+  state.recipes.push(recipe);
+  state.selectedId = recipe.id;
+  state.view = 'recipes';
+  state.filter = 'all';
+  state.query = '';
+  searchInput.value = '';
+  saveState();
+  renderAll();
+  modal.close();
+  toast('Рецепт возвращён');
+}
+
+function openDeleted() {
+  const list = todayDeleted().slice().sort((a, b) => b.deletedAt - a.deletedAt);
+  const rows = list.length
+    ? list.map((entry) => {
+        const r = entry.recipe;
+        const items = `${r.items.length} ${plural(r.items.length, 'позиция', 'позиции', 'позиций')}`;
+        const time = deletedTimeText(entry.deletedAt);
+        return `<div class="del-row">
+          <span class="del-num">${esc(r.num)}</span>
+          <div class="del-main">
+            <div class="del-title">${esc(r.title)}</div>
+            <div class="del-meta">${esc(r.type || 'рецепт')} · ${items}${time ? ` · удалён в ${esc(time)}` : ''}</div>
+          </div>
+          <button class="btn ghost small" type="button" data-restore="${esc(entry.archiveId)}">Вернуть</button>
+        </div>`;
+      }).join('')
+    : '<div class="del-empty">Сегодня удалённых рецептов нет.</div>';
+
+  openModal(`<div class="modal-card" id="deletedModal">
+    <div class="modal-head">
+      <h2>Удалённые за сегодня</h2>
+      <button class="icon-btn" type="button" data-close aria-label="Закрыть">✕</button>
+    </div>
+    <div class="modal-body">
+      <p class="hint">Здесь хранятся рецепты, удалённые в течение сегодняшнего дня. После полуночи список очищается.</p>
+      <div class="del-list">${rows}</div>
+    </div>
+    <div class="modal-foot">
+      <span class="spacer"></span>
+      <button class="btn ghost" type="button" data-close>Закрыть</button>
+    </div>
+  </div>`, () => {
+    $$('[data-restore]', modal).forEach((button) => {
+      button.addEventListener('click', () => restoreDeleted(button.dataset.restore));
+    });
+  });
 }
 
 function addDemo() {
@@ -1168,13 +1257,14 @@ function renderPastePreview(text, container) {
   if (recipes.length) {
     html += `<div class="pv-head">Распознано: <b>${recipes.length}</b> ${plural(recipes.length, 'рецепт', 'рецепта', 'рецептов')}</div>`;
     html += recipes.slice(0, 8).map((recipe) => {
-      const exists = state.recipes.some((item) => item.num === recipe.num);
+      const existing = findRecipeMatch(recipe);
+      const sameNum = !existing && state.recipes.some((item) => item.num === recipe.num);
       const items = `${recipe.items.length} ${plural(recipe.items.length, 'позиция', 'позиции', 'позиций')}`;
       return `<div class="pv-item">
         <span class="pv-num">${esc(recipe.num)}</span>
         <span class="pv-title">${esc(recipe.title || 'Без названия')}</span>
         <span class="pv-tag">${esc(recipe.type || '—')}</span>
-        <span class="pv-cnt">${items}${exists ? ' · обновится' : ''}</span>
+        <span class="pv-cnt">${items}${existing ? ' · обновится' : sameNum ? ' · новый, № занят' : ''}</span>
       </div>`;
     }).join('');
     if (recipes.length > 8) html += `<div class="pv-more">…и ещё ${recipes.length - 8}</div>`;
@@ -1310,7 +1400,10 @@ function openEdit(recipe) {
     const form = $('#editForm', modal);
     const rows = $('#editRows', modal);
     const errorBox = $('#editError', modal);
-    setTimeout(() => $('#e-title', modal).focus(), 30);
+    setTimeout(() => {
+      const titleInput = $('#e-title', modal);
+      if (titleInput) titleInput.focus();
+    }, 30);
 
     form.addEventListener('click', (event) => {
       const button = event.target.closest('[data-act]');
@@ -1337,8 +1430,8 @@ function openEdit(recipe) {
         $('#e-title', modal).focus();
         return;
       }
-      if (state.recipes.some((item) => item.id !== recipe.id && item.num === num)) {
-        errorBox.textContent = `Рецепт с №${num} уже есть в списке.`;
+      if (state.recipes.some((item) => item.id !== recipe.id && item.num === num && recipeTitleKey(item.title) === recipeTitleKey(title))) {
+        errorBox.textContent = `Рецепт с №${num} и таким названием уже есть в списке.`;
         errorBox.hidden = false;
         $('#e-num', modal).focus();
         return;
@@ -1368,7 +1461,7 @@ function openEdit(recipe) {
       saveState();
       renderAll();
       modal.close();
-      try { history.replaceState(null, '', `#${recipe.num}`); } catch (err) { /* ignore */ }
+      try { history.replaceState(null, '', recipeHash(recipe)); } catch (err) { /* ignore */ }
       toast('Рецепт сохранён');
     });
   });
@@ -1483,17 +1576,28 @@ function applyHashSelection() {
     state.view = hash.toLowerCase();
     return;
   }
+  const exact = hash.match(/^(\d+)[~-]([A-Za-z0-9_-]+)$/);
+  if (exact) {
+    const recipe = state.recipes.find((item) => item.num === Number(exact[1]) && item.id === exact[2]);
+    if (recipe) {
+      state.view = 'recipes';
+      state.selectedId = recipe.id;
+      return;
+    }
+  }
   const match = hash.match(/(\d+)/);
   if (!match) return;
-  const recipe = state.recipes.find((item) => item.num === Number(match[1]));
-  if (recipe) {
-    state.view = 'recipes';
-    state.selectedId = recipe.id;
-  }
+  const num = Number(match[1]);
+  const matches = state.recipes.filter((item) => item.num === num);
+  if (!matches.length) return;
+  const recipe = matches.find((item) => item.id === state.selectedId) || matches[0];
+  state.view = 'recipes';
+  state.selectedId = recipe.id;
 }
 
 /* ---------- События ---------- */
 $('#addBtn').addEventListener('click', openAdd);
+$('#deletedBtn').addEventListener('click', openDeleted);
 $('#menuBtn').addEventListener('click', openSidebar);
 $('#exportBtn').addEventListener('click', exportData);
 $('#importBtn').addEventListener('click', () => $('#importFile').click());
@@ -1535,6 +1639,12 @@ searchInput.addEventListener('input', () => {
 });
 
 listEl.addEventListener('click', (event) => {
+  const delBtn = event.target.closest('[data-del-id]');
+  if (delBtn) {
+    const recipe = state.recipes.find((item) => item.id === delBtn.dataset.delId);
+    if (recipe) deleteRecipe(recipe);
+    return;
+  }
   const item = event.target.closest('.ri');
   if (!item) return;
   if (state.view === 'recipes' && item.dataset.id === state.selectedId) {
