@@ -576,7 +576,7 @@ h2 .count {
 .btn.sum-on { border-color: color-mix(in srgb, var(--accent) 40%, var(--line)); background: var(--accent-soft); color: var(--accent-ink); font-weight: 600; }
 
 /* ---------- Карта мира ---------- */
-.detail.map-view { width: min(1140px, 100%); }
+.detail.map-view { width: min(1460px, 100%); }
 .map-layout { display: grid; grid-template-columns: minmax(0, 1fr) 310px; gap: 16px; align-items: start; }
 .map-board-card {
   min-width: 0; padding: 14px; border: 1px solid var(--line); border-radius: 14px;
@@ -585,11 +585,15 @@ h2 .count {
 .map-selection { min-height: 48px; }
 .map-selection-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 12px; }
 .map-selection-head b { font-weight: 600; }
+.map-selection-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px; }
 .map-clear {
   padding: 2px 8px; border: 1px solid var(--line); border-radius: 7px;
   background: var(--bg-elev); color: var(--accent-ink); font-size: 11px; font-weight: 600;
+  white-space: nowrap;
 }
 .map-clear:hover { border-color: var(--accent); background: var(--accent-soft); }
+.map-bulk { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.map-bulk-note { margin-top: 5px; color: var(--muted); font-size: 11px; line-height: 1.4; }
 .map-legend-hint { margin-top: 6px; color: var(--muted); font-size: 11.5px; line-height: 1.45; }
 .map-legend-list { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 8px; max-height: 130px; overflow: auto; scrollbar-width: thin; }
 .map-chip {
@@ -607,7 +611,7 @@ h2 .count {
 .map-chip-rarity { color: var(--muted); font: 600 9.5px/1 ui-monospace, Consolas, monospace; }
 .map-chip-x { color: var(--muted); font-size: 9px; }
 .map-scroll { margin-top: 10px; overflow-x: auto; overflow-y: hidden; scrollbar-width: thin; }
-.map-svg { display: block; width: 100%; min-width: 560px; height: auto; }
+.map-svg { display: block; width: 100%; min-width: 620px; height: auto; }
 @media (max-width: 1240px) {
   .map-layout { grid-template-columns: 1fr; }
   .map-side { position: static; max-height: none; }
@@ -707,10 +711,35 @@ h2 .count {
 }
 .map-loc-pick:hover { border-color: var(--accent); background: var(--accent-soft); }
 .map-loc-pick.on { border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); background: var(--accent-soft); font-weight: 600; }
+.map-loc-everywhere {
+  margin-left: auto; padding: 1px 7px; border-radius: 99px;
+  background: var(--code-bg); color: var(--muted); font-size: 10px; white-space: nowrap;
+}
 .map-loc-common { margin-top: 14px; padding-top: 10px; border-top: 1px solid var(--line); }
 .map-loc-common summary { cursor: pointer; color: var(--accent-ink); font-size: 12.5px; font-weight: 600; }
 .map-loc-common summary span { color: var(--muted); font-weight: 400; font-size: 11px; }
 .map-loc-common[open] summary { margin-bottom: 4px; }
+
+/* Полноэкранный режим карты: разворачиваем сам #detail, чтобы выбор ресурсов не сбрасывал режим. */
+.detail.map-view:fullscreen {
+  width: 100vw; max-width: none; height: 100vh; margin: 0; padding: 14px 20px 18px;
+  display: flex; flex-direction: column; overflow: hidden; background: var(--bg);
+}
+.detail.map-view:fullscreen .map-page { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.detail.map-view:fullscreen .detail-head { flex: none; margin-bottom: 10px; }
+.detail.map-view:fullscreen .detail-head .meta { margin-top: 4px; }
+.detail.map-view:fullscreen .map-layout {
+  flex: 1; min-height: 0; align-items: stretch;
+  grid-template-columns: minmax(0, 1fr) 320px;
+}
+.detail.map-view:fullscreen .map-board-card { display: flex; flex-direction: column; min-height: 0; }
+.detail.map-view:fullscreen .map-selection { flex: none; }
+.detail.map-view:fullscreen .map-scroll {
+  flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; overflow: hidden;
+}
+.detail.map-view:fullscreen .map-svg { width: 100%; height: 100%; min-width: 0; }
+.detail.map-view:fullscreen .map-side { position: static; height: 100%; max-height: none; overflow: hidden; }
+.detail.map-view:fullscreen .map-picker-list { flex: 1; min-height: 0; max-height: none; }
 
 /* ---------- Пустое состояние ---------- */
 .empty { max-width: 580px; margin: 0 auto; padding: 8vh 8px 40px; display: flex; flex-direction: column; align-items: center; text-align: center; }
@@ -868,8 +897,9 @@ label.field input:focus, label.field select:focus, .edit-row input:focus, .edit-
   .inv-multi-caret { margin-left: auto; }
   .inv-multi-panel { width: 100%; }
   .map-board-card { padding: 9px; }
-  .map-svg { min-width: 520px; }
+  .map-svg { min-width: 560px; }
   .map-loc-pick { margin-left: 0; }
+  .map-loc-everywhere { margin-left: 0; }
   .inv-filters .btn { flex: 1 1 auto; }
   .inv-recipe-title { max-width: 140px; }
   .sum-nums b { font-size: 12.5px; }

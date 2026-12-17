@@ -540,21 +540,6 @@ function summaryEmptyHTML(title, text, actions) {
   </div>`;
 }
 
-function markEntriesCollected(entries) {
-  let changed = 0;
-  (entries || []).forEach((entry) => {
-    if (!entry || !entry.key || !(entry.need > 0)) return;
-    if (invAmount(entry.key) >= entry.need) return;
-    setInvAmount(entry.key, entry.need);
-    changed += 1;
-  });
-  return changed;
-}
-
-function countPendingEntries(entries) {
-  return (entries || []).filter((entry) => entry.need > 0 && invAmount(entry.key) < entry.need).length;
-}
-
 function filterSummaryEntries(entries, query, hideDone) {
   let list = entries;
   const q = String(query || '').trim().toLowerCase();
@@ -584,9 +569,6 @@ function renderSummary() {
   const counts = summaryScopeCounts();
   const recipes = summaryRecipes();
   const entries = filterSummaryEntries(aggregateResources(recipes), state.sumQuery, state.summaryHideDone);
-  const countedEntries = aggregateResources(countedRecipes());
-  const pendingVisible = countPendingEntries(entries);
-  const pendingCounted = countPendingEntries(countedEntries);
 
   const totals = entries.reduce((acc, entry) => {
     acc.need += entry.need;
@@ -620,8 +602,6 @@ function renderSummary() {
           ? 'Учитываются только рецепты, отмеченные «В сводку». Количество можно менять прямо в строке.'
           : 'Количество можно менять прямо в строке — оно применится во всех рецептах.'}</span>
         <span class="spacer"></span>
-        <button class="btn ghost small" type="button" data-act="summarkview"${pendingVisible ? '' : ' disabled'} title="Отметить все ресурсы из текущего списка — с учётом выбранной области, поиска и фильтра «Скрыть собранное»">Отметить всё в выборке</button>
-        <button class="btn ghost small" type="button" data-act="summarkall"${pendingCounted ? '' : ' disabled'} title="Отметить все ресурсы во всех рецептах, кроме исключённых из расчётов">Отметить всё подсчитанное</button>
         <button class="btn ghost small" type="button" data-act="copyres"${entries.length ? '' : ' disabled'} title="Скопировать видимый список ресурсов с количествами">Копировать список</button>
         ${state.summaryScope === 'selected'
           ? `<button class="btn ghost small" type="button" data-act="sumpickall">Добавить все</button><button class="btn ghost small" type="button" data-act="sumpicknone"${counts.selected ? '' : ' disabled'}>Очистить</button>`
@@ -1114,8 +1094,44 @@ function refreshInventory() {
 /* ---------- Карта мира ---------- */
 const MAP_BADGE_LIMIT = 9;
 
+function mapSelectableAtlas() {
+  return (CK.ATLAS || []).filter((entry) => CK.mapEntrySelectable(entry));
+}
+
 function mapSelectedList() {
-  return Array.isArray(state.mapSelected) ? state.mapSelected : [];
+  const raw = Array.isArray(state.mapSelected) ? state.mapSelected : [];
+  const selectable = new Set(mapSelectableAtlas().map((entry) => entry.key));
+  const seen = new Set();
+  return raw.filter((key) => {
+    if (typeof key !== 'string' || seen.has(key) || !selectable.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
+function mapResourceKeysForRecipes(recipes) {
+  const selectable = new Set(mapSelectableAtlas().map((entry) => entry.key));
+  return aggregateResources(recipes)
+    .map((entry) => entry.key)
+    .filter((key) => selectable.has(key));
+}
+
+function addMapResources(keys) {
+  const current = mapSelectedList();
+  const existing = new Set(current);
+  let added = 0;
+  (keys || []).forEach((key) => {
+    if (!key || existing.has(key)) return;
+    existing.add(key);
+    current.push(key);
+    added += 1;
+  });
+  if (added) {
+    state.mapSelected = current;
+    saveState();
+    renderMap();
+  }
+  return added;
 }
 
 function mapSelectedItems() {
@@ -1202,7 +1218,7 @@ function mapPickerState() {
   const selected = mapSelectedItems();
   const selectedMap = new Map(selected.map((item) => [item.key, item]));
   const query = String(state.mapQuery || '').trim().toLowerCase();
-  const filtered = (CK.ATLAS || []).filter((entry) => {
+  const filtered = mapSelectableAtlas().filter((entry) => {
     if (!query) return true;
     const haystack = [entry.name, entry.activity, entry.rarity, entry.rarityWord, (entry.locations || []).join(' ')].join(' ').toLowerCase();
     return haystack.includes(query);
@@ -1258,7 +1274,7 @@ function refreshMapPicker() {
 
 function mapLegendHTML(selected) {
   if (!selected.length) {
-    return '<div class="map-legend-hint">Выберите ресурсы в списке справа — на карте появятся их номера и цвета. Нажмите на гекс, чтобы посмотреть ресурсы локации.</div>';
+    return '<div class="map-legend-hint">Выберите ресурсы в списке справа или отметьте их кнопками выше — на карте появятся номера и цвета. Ресурсы, доступные во всех локациях, на карте не отмечаются. Нажмите на гекс, чтобы посмотреть ресурсы локации.</div>';
   }
   return `<div class="map-legend-list">${selected.map((item) => {
     const places = item.entry.allLocations ? 'Все локации' : (item.entry.locations || []).join(', ');
@@ -1270,6 +1286,19 @@ function mapLegendHTML(selected) {
       <span class="map-chip-x" aria-hidden="true">✕</span>
     </button>`;
   }).join('')}</div>`;
+}
+
+function mapIsFullscreen() {
+  return document.fullscreenElement === detail;
+}
+
+function syncMapFullscreenButton() {
+  const btn = detail.querySelector('[data-act="mapfullscreen"]');
+  if (!btn) return;
+  const on = mapIsFullscreen();
+  btn.textContent = on ? '✕ Выйти из фулскрина' : '⛶ Фулскрин';
+  btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+  btn.title = on ? 'Выйти из полноэкранного режима' : 'Развернуть карту на весь экран';
 }
 
 function renderMap() {
@@ -1285,7 +1314,15 @@ function renderMap() {
 
   const data = mapPickerState();
   const selected = data.selected;
-  const metaText = `${(CK.MAP_LOCATIONS || []).length} локаций · ${fmt((CK.ATLAS || []).length)} ресурсов в атласе`;
+  const fullscreen = mapIsFullscreen();
+  const selectableAtlas = mapSelectableAtlas();
+  const metaText = `${(CK.MAP_LOCATIONS || []).length} локаций · ${fmt(selectableAtlas.length)} ресурсов с локациями в атласе`;
+  const selectedKeys = new Set(selected.map((item) => item.key));
+  const viewKeys = mapResourceKeysForRecipes(countedRecipes().filter((recipe) => recipe.inSummary));
+  const countedKeys = mapResourceKeysForRecipes(countedRecipes());
+  const hasUnselected = (keys) => keys.some((key) => !selectedKeys.has(key));
+  const canMarkView = hasUnselected(viewKeys);
+  const canMarkAll = hasUnselected(countedKeys);
 
   detail.innerHTML = `<div class="map-page">
     <div class="detail-head">
@@ -1298,8 +1335,16 @@ function renderMap() {
         <div class="map-selection">
           <div class="map-selection-head">
             <b>${selected.length ? `На карте: ${selected.length} ${plural(selected.length, 'ресурс', 'ресурса', 'ресурсов')}` : 'Ресурсы не выбраны'}</b>
-            ${selected.length ? '<button class="map-clear" type="button" data-act="mapclear">Снять выбор</button>' : ''}
+            <div class="map-selection-actions">
+              ${selected.length ? '<button class="map-clear" type="button" data-act="mapclear">Снять выбор</button>' : ''}
+              <button class="map-clear map-full-btn" type="button" data-act="mapfullscreen" aria-pressed="${fullscreen ? 'true' : 'false'}" title="${fullscreen ? 'Выйти из полноэкранного режима' : 'Развернуть карту на весь экран'}">${fullscreen ? '✕ Выйти из фулскрина' : '⛶ Фулскрин'}</button>
+            </div>
           </div>
+          <div class="map-bulk">
+            <button class="btn ghost small" type="button" data-act="mapmarkview"${canMarkView ? '' : ' disabled'} title="Отметить на карте ресурсы рецептов, отмеченных «★ В сводке». Ресурсы, доступные везде, не отмечаются.">Отметить всё в выборке</button>
+            <button class="btn ghost small" type="button" data-act="mapmarkall"${canMarkAll ? '' : ' disabled'} title="Отметить на карте ресурсы всех рецептов, кроме исключённых из расчётов. Ресурсы, доступные везде, не отмечаются.">Отметить всё подсчитанное</button>
+          </div>
+          <div class="map-bulk-note">«Выборка» — рецепты с отметкой «★ В сводке». Ресурсы, доступные во всех локациях, на карте не отмечаются.</div>
           ${mapLegendHTML(selected)}
         </div>
         <div class="map-scroll">${mapSvgHTML(selected)}</div>
@@ -1355,24 +1400,28 @@ function mapEntriesByActivity(entries) {
     }));
 }
 
-function mapLocationRowHTML(entry) {
-  const selected = mapSelectedList().includes(entry.key);
+function mapLocationRowHTML(entry, selectable) {
+  const canPick = selectable !== false && CK.mapEntrySelectable(entry);
+  const selected = canPick && mapSelectedList().includes(entry.key);
   const meta = [
     entry.chance ? `шанс: ${entry.chance}` : '',
     entry.upto ? `до: ${entry.upto}` : '',
     entry.stock ? `запас: ${entry.stock}` : ''
   ].filter(Boolean).join(' · ');
+  const actionHTML = canPick
+    ? `<button class="map-loc-pick${selected ? ' on' : ''}" type="button" data-map-pick="${esc(entry.key)}" title="${selected ? 'Ресурс уже выбран на карте' : 'Показать ресурс на карте'}">${selected ? '✓ На карте' : '＋ На карту'}</button>`
+    : '<span class="map-loc-everywhere" title="Ресурс доступен во всех локациях и не отмечается на карте">Везде</span>';
   return `<div class="map-loc-row">
     <span class="map-loc-name">${esc(entry.name)}</span>${rarityBadgeHTML(entry.rarity)}
     ${meta ? `<span class="map-loc-meta">${esc(meta)}</span>` : ''}
-    <button class="map-loc-pick${selected ? ' on' : ''}" type="button" data-map-pick="${esc(entry.key)}" title="${selected ? 'Ресурс уже выбран на карте' : 'Показать ресурс на карте'}">${selected ? '✓ На карте' : '＋ На карту'}</button>
+    ${actionHTML}
   </div>`;
 }
 
-function mapLocationGroupsHTML(entries) {
+function mapLocationGroupsHTML(entries, selectable) {
   return mapEntriesByActivity(entries).map((group) => `<section class="map-loc-group">
     <h3>${esc(group.activity)}<span>${group.entries.length}</span></h3>
-    <div class="map-loc-items">${group.entries.map(mapLocationRowHTML).join('')}</div>
+    <div class="map-loc-items">${group.entries.map((entry) => mapLocationRowHTML(entry, selectable)).join('')}</div>
   </section>`).join('');
 }
 
@@ -1388,9 +1437,9 @@ function openMapLocation(hexId) {
       <button class="icon-btn" type="button" data-close aria-label="Закрыть">✕</button>
     </div>
     <div class="modal-body">
-      <p class="hint">Ресурсы атласа для этой локации. Кнопка «На карту» добавит ресурс в выбор и подсветит его на карте.</p>
-      ${specific.length ? mapLocationGroupsHTML(specific) : '<p class="where-meta">В этой локации нет ресурсов, привязанных только к ней.</p>'}
-      ${common.length ? `<details class="map-loc-common"><summary>Доступно во всех локациях <span>${common.length}</span></summary>${mapLocationGroupsHTML(common)}</details>` : ''}
+      <p class="hint">Ресурсы атласа для этой локации. Кнопка «На карту» добавит ресурс в выбор и подсветит его на карте. Ресурсы, доступные во всех локациях, на карте не отмечаются.</p>
+      ${specific.length ? mapLocationGroupsHTML(specific, true) : '<p class="where-meta">В этой локации нет ресурсов, привязанных только к ней.</p>'}
+      ${common.length ? `<details class="map-loc-common"><summary>Доступно во всех локациях <span>${common.length}</span></summary>${mapLocationGroupsHTML(common, false)}</details>` : ''}
     </div>
     <div class="modal-foot">
       <span class="spacer"></span>
@@ -1613,7 +1662,7 @@ modal.addEventListener('click', (event) => {
   if (mapPick) {
     const key = mapPick.dataset.mapPick || '';
     const entry = (CK.ATLAS || []).find((item) => item.key === key);
-    if (entry) {
+    if (entry && CK.mapEntrySelectable(entry)) {
       const list = Array.isArray(state.mapSelected) ? state.mapSelected.slice() : [];
       const already = list.includes(key);
       if (!already) list.push(key);
@@ -2211,34 +2260,6 @@ detail.addEventListener('click', (event) => {
     toast('Выбор для сводки очищен');
     return;
   }
-  if (action === 'summarkview') {
-    const entries = filterSummaryEntries(aggregateResources(summaryRecipes()), state.sumQuery, state.summaryHideDone);
-    const changed = markEntriesCollected(entries);
-    if (changed) {
-      syncAllFromInventory();
-      saveState();
-      renderList();
-      renderSummary();
-      toast(`Отмечено ресурсов: ${changed}`);
-    } else {
-      toast('В выборке нечего отмечать');
-    }
-    return;
-  }
-  if (action === 'summarkall') {
-    const entries = aggregateResources(countedRecipes());
-    const changed = markEntriesCollected(entries);
-    if (changed) {
-      syncAllFromInventory();
-      saveState();
-      renderList();
-      renderSummary();
-      toast(`Отмечено ресурсов: ${changed}`);
-    } else {
-      toast('Все подсчитанные ресурсы уже отмечены');
-    }
-    return;
-  }
   if (action === 'copyres') {
     copySummaryResources();
     return;
@@ -2276,6 +2297,46 @@ detail.addEventListener('click', (event) => {
     state.mapSelected = [];
     saveState();
     renderMap();
+    return;
+  }
+  if (action === 'mapfullscreen') {
+    if (mapIsFullscreen()) {
+      if (document.exitFullscreen) document.exitFullscreen().catch(() => {});
+    } else if (typeof detail.requestFullscreen === 'function') {
+      detail.requestFullscreen().catch(() => toast('Не удалось включить полноэкранный режим'));
+    } else {
+      toast('Полноэкранный режим недоступен в этом браузере');
+    }
+    return;
+  }
+  if (action === 'mapmarkview') {
+    const recipes = countedRecipes().filter((recipe) => recipe.inSummary);
+    if (!recipes.length) {
+      toast('Нет рецептов, отмеченных «★ В сводке»');
+      return;
+    }
+    const keys = mapResourceKeysForRecipes(recipes);
+    if (!keys.length) {
+      toast('В выборке нет ресурсов с локациями на карте');
+      return;
+    }
+    const added = addMapResources(keys);
+    toast(added ? `Отмечено на карте ресурсов: ${added}` : 'Все ресурсы выборки уже отмечены на карте');
+    return;
+  }
+  if (action === 'mapmarkall') {
+    const recipes = countedRecipes();
+    if (!recipes.length) {
+      toast('Нет рецептов для расчёта');
+      return;
+    }
+    const keys = mapResourceKeysForRecipes(recipes);
+    if (!keys.length) {
+      toast('В подсчитанных рецептах нет ресурсов с локациями на карте');
+      return;
+    }
+    const added = addMapResources(keys);
+    toast(added ? `Отмечено на карте ресурсов: ${added}` : 'Все подсчитанные ресурсы уже отмечены на карте');
     return;
   }
 
@@ -2406,7 +2467,8 @@ detail.addEventListener('input', (event) => {
 detail.addEventListener('change', (event) => {
   if (event.target.matches('[data-map-res]')) {
     const key = event.target.dataset.mapRes || '';
-    if (key && (CK.ATLAS || []).some((entry) => entry.key === key)) {
+    const entry = (CK.ATLAS || []).find((item) => item.key === key);
+    if (entry && CK.mapEntrySelectable(entry)) {
       const list = mapSelectedList().slice();
       const index = list.indexOf(key);
       if (index >= 0) list.splice(index, 1);
@@ -2569,6 +2631,8 @@ document.addEventListener('keydown', (event) => {
   }
   if (event.key === 'Escape' && sidebar.classList.contains('open')) closeSidebar();
 });
+
+document.addEventListener('fullscreenchange', syncMapFullscreenButton);
 
 window.addEventListener('hashchange', () => {
   const beforeId = state.selectedId;

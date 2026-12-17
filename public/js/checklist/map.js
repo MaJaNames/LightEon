@@ -43,10 +43,13 @@
     return `${MAP_HEX_RADIUS * Math.cos(angle)},${MAP_HEX_RADIUS * Math.sin(angle)}`;
   }).join(' ');
 
+  // Немного раздвигаем узлы карты, чтобы подписи и номера ресурсов не сливались.
+  const MAP_SPREAD = 1.2;
+
   function mapHexPosition(hex) {
     return {
-      x: (195 / 2) * hex.q,
-      y: 65 * Math.sqrt(3) * (hex.r + hex.q / 2)
+      x: (195 / 2) * hex.q * MAP_SPREAD,
+      y: 65 * Math.sqrt(3) * (hex.r + hex.q / 2) * MAP_SPREAD
     };
   }
 
@@ -124,6 +127,11 @@
     return (CK.ATLAS || []).filter((entry) => mapEntryInHex(entry, hex));
   }
 
+  // Ресурсы, доступные во всех локациях, на карте не отмечаем: они есть везде.
+  function mapEntrySelectable(entry) {
+    return !!entry && !entry.allLocations && mapEntryLocations(entry).length > 0;
+  }
+
   // Золотое сечение по кругу оттенков даёт хорошо различимые цвета подряд.
   function mapResourceColor(index) {
     const hue = (18 + Number(index || 0) * 137.508) % 360;
@@ -136,11 +144,13 @@
     MAP_HEX_POINTS,
     MAP_GEOMETRY,
     MAP_HEX_RADIUS,
+    MAP_SPREAD,
     mapNormalizeName,
     mapHexForLocationName,
     mapEntryLocations,
     mapEntryInHex,
     mapLocationEntries,
+    mapEntrySelectable,
     mapResourceColor
   });
 })(window);

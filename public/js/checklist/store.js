@@ -191,10 +191,12 @@ function loadState() {
           invRarity: normalizeFilterList(data.invRarity, CK.ATLAS_RARITY_ORDER || Object.keys(CK.RARITY || {})),
           invLocation: normalizeFilterList(data.invLocation, CK.ATLAS_LOCATIONS || []),
           mapSelected: (() => {
-            const allowed = new Set((CK.ATLAS || []).map((entry) => entry.key));
+            const allowed = new Map((CK.ATLAS || []).map((entry) => [entry.key, entry]));
             const seen = new Set();
             return (Array.isArray(data.mapSelected) ? data.mapSelected : []).filter((key) => {
-              if (typeof key !== 'string' || !allowed.has(key) || seen.has(key)) return false;
+              const entry = typeof key === 'string' ? allowed.get(key) : null;
+              if (!entry || seen.has(key)) return false;
+              if (CK.mapEntrySelectable && !CK.mapEntrySelectable(entry)) return false;
               seen.add(key);
               return true;
             });
