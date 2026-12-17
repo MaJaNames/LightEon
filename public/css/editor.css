@@ -290,6 +290,47 @@ td.title { font-weight: 600; }
 .file-actions { display: flex; flex-wrap: wrap; gap: 6px; }
 .file-actions .btn { padding: 6px 9px; font-size: 12px; }
 
+/* Прямая публикация в GitHub */
+.publish-box {
+  margin-top: 20px; padding: 16px;
+  border: 1px solid color-mix(in srgb, var(--accent) 48%, var(--line));
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--accent-soft) 38%, var(--panel));
+}
+.publish-box h3 { margin: 0 0 5px; font-size: 16px; }
+.publish-box .panel-sub { margin: 0; }
+.publish-box .panel-sub code { white-space: nowrap; }
+.token-row {
+  display: flex; align-items: flex-end; gap: 8px;
+  flex-wrap: wrap; margin-top: 13px;
+}
+.token-field { flex: 1; min-width: 260px; }
+.token-field input {
+  font: 12.5px ui-monospace, SFMono-Regular, Consolas, monospace;
+  background: var(--panel);
+}
+.token-row .btn { height: 35px; }
+.check-line {
+  display: inline-flex; align-items: center; gap: 7px;
+  margin: 9px 0 4px; font-size: 12.5px; color: var(--muted);
+  cursor: pointer;
+}
+.check-line input {
+  width: 15px; height: 15px; margin: 0;
+  accent-color: var(--accent);
+}
+.publish-actions {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 12px;
+  margin: 8px 0 2px;
+}
+.publish-status { font-size: 12.5px; color: var(--muted); min-height: 18px; }
+.publish-status.work { color: var(--accent-ink); }
+.publish-status.ok { color: #3f7a4a; }
+.publish-status.error { color: #b04a3f; }
+.publish-status a { color: inherit; font-weight: 600; }
+[data-theme="dark"] .publish-status.ok { color: #9ed0a8; }
+[data-theme="dark"] .publish-status.error { color: #e29a90; }
+
 /* Коммит */
 .commit-box { margin-top: 20px; padding-top: 18px; border-top: 1px solid var(--line); }
 .commit-box h3 { margin: 0 0 8px; font-size: 16px; }

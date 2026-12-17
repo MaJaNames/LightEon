@@ -26,6 +26,13 @@
   };
 
   const DRAFT_KEY = 'eon-recipe-editor-draft-v1';
+  const TOKEN_KEY = 'eon-recipe-editor-gh-token-v1';
+  const GH = {
+    owner: 'MaJaNames',
+    repo: 'LightEon',
+    branch: 'main',
+    dir: 'public/data/recipes'
+  };
   const STATUS_LABELS = {
     new: 'новый',
     update: 'обновится',
@@ -57,7 +64,8 @@
     outputs: null,
     parsedCount: 0,
     dialogText: '',
-    gitCommand: ''
+    gitCommand: '',
+    publish: { busy: false, status: '', kind: '', link: '' }
   };
 
   const el = {
@@ -85,6 +93,11 @@
     commitCommand: $('#commitCommand'),
     copyCommand: $('#copyCommand'),
     copyGit: $('#copyGit'),
+    ghToken: $('#ghToken'),
+    toggleToken: $('#toggleToken'),
+    rememberToken: $('#rememberToken'),
+    publishBtn: $('#publishBtn'),
+    publishStatus: $('#publishStatus'),
     jsonDialog: $('#jsonDialog'),
     jsonTitle: $('#jsonTitle'),
     jsonBody: $('#jsonBody'),
@@ -187,12 +200,17 @@
 
   /* ---------- Загрузка текущего каталога ---------- */
 
-  function setExisting(spec, payload) {
+  function normalizeNewlines(text) {
+    return String(text || '').replace(/\r\n?/g, '\n');
+  }
+
+  function setExisting(spec, payload, rawText) {
     const list = Array.isArray(payload) ? payload : (payload && payload.recipes);
     if (!Array.isArray(list)) throw new Error('нет массива recipes');
     state.existing[spec.file] = {
       payload: Array.isArray(payload) ? {} : payload,
-      recipes: list.map(normalizeExisting)
+      recipes: list.map(normalizeExisting),
+      text: normalizeNewlines(rawText)
     };
   }
 
@@ -242,7 +260,9 @@
     const results = await Promise.allSettled(FILES.map(async (spec) => {
       const response = await fetch(`data/recipes/${spec.file}`, { cache: 'no-store' });
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      return { spec, payload: await response.json() };
+      const rawText = await response.text();
+      const payload = JSON.parse(rawText.replace(/^\uFEFF/, ''));
+      return { spec, payload, text: rawText };
     }));
 
     const failed = [];
@@ -254,7 +274,7 @@
         return;
       }
       try {
-        setExisting(spec, result.value.payload);
+        setExisting(spec, result.value.payload, result.value.text);
       } catch (err) {
         failed.push(`${spec.file}: ${err.message}`);
       }
@@ -262,6 +282,7 @@
 
     state.loaded = FILES.every((spec) => !!state.existing[spec.file]);
     renderLoadStatus();
+    updatePublishAvailability();
     if (failed.length && !state.loaded) {
       console.warn('Редактор: не удалось загрузить часть каталога:', failed);
     }
@@ -278,10 +299,11 @@
 
     for (const file of files) {
       try {
-        const payload = JSON.parse(await file.text());
+        const rawText = await file.text();
+        const payload = JSON.parse(rawText.replace(/^\uFEFF/, ''));
         const spec = findSpecForPayload(file.name, payload);
         if (!spec) throw new Error('не удалось определить редкость');
-        setExisting(spec, payload);
+        setExisting(spec, payload, rawText);
       } catch (err) {
         failed.push(`${file.name}: ${err.message}`);
       }
@@ -289,6 +311,7 @@
 
     state.loaded = FILES.every((spec) => !!state.existing[spec.file]);
     renderLoadStatus();
+    updatePublishAvailability();
     if (failed.length) {
       toast('Не загружено: ' + failed.join('; '));
     } else {
@@ -501,18 +524,330 @@
     return outputs;
   }
 
-  function totalStats() {
-    const totals = { added: 0, updated: 0, removed: 0, unchanged: 0, before: 0, after: 0 };
+  function defaultCommitMessage() {
+    let added = 0;
+    if (state.outputs) {
+      FILES.forEach((spec) => {
+        const out = state.outputs[spec.file];
+        if (out && out.stats) added += out.stats.added;
+      });
+    }
+    return added ? `Обновление каталога рецептов: +${added}` : 'Обновление каталога рецептов';
+  }
+
+  /* ---------- GitHub API ---------- */
+
+  function sha1Hex(bytes) {
+    let h0 = 0x67452301;
+    let h1 = 0xEFCDAB89;
+    let h2 = 0x98BADCFE;
+    let h3 = 0x10325476;
+    let h4 = 0xC3D2E1F0;
+    const len = bytes.length;
+    const bitLen = len * 8;
+    const total = (((len + 8) >> 6) + 1) << 6;
+    const padded = new Uint8Array(total);
+    padded.set(bytes);
+    padded[len] = 0x80;
+    const view = new DataView(padded.buffer);
+    view.setUint32(total - 8, Math.floor(bitLen / 0x100000000), false);
+    view.setUint32(total - 4, bitLen >>> 0, false);
+
+    const w = new Uint32Array(80);
+    for (let offset = 0; offset < total; offset += 64) {
+      for (let i = 0; i < 16; i += 1) w[i] = view.getUint32(offset + i * 4, false);
+      for (let i = 16; i < 80; i += 1) {
+        const x = w[i - 3] ^ w[i - 8] ^ w[i - 14] ^ w[i - 16];
+        w[i] = (x << 1) | (x >>> 31);
+      }
+
+      let a = h0;
+      let b = h1;
+      let c = h2;
+      let d = h3;
+      let e = h4;
+      for (let i = 0; i < 80; i += 1) {
+        let f;
+        let k;
+        if (i < 20) {
+          f = (b & c) | (~b & d);
+          k = 0x5A827999;
+        } else if (i < 40) {
+          f = b ^ c ^ d;
+          k = 0x6ED9EBA1;
+        } else if (i < 60) {
+          f = (b & c) | (b & d) | (c & d);
+          k = 0x8F1BBCDC;
+        } else {
+          f = b ^ c ^ d;
+          k = 0xCA62C1D6;
+        }
+        const temp = (((a << 5) | (a >>> 27)) + f + e + k + w[i]) >>> 0;
+        e = d;
+        d = c;
+        c = ((b << 30) | (b >>> 2)) >>> 0;
+        b = a;
+        a = temp;
+      }
+      h0 = (h0 + a) >>> 0;
+      h1 = (h1 + b) >>> 0;
+      h2 = (h2 + c) >>> 0;
+      h3 = (h3 + d) >>> 0;
+      h4 = (h4 + e) >>> 0;
+    }
+
+    return [h0, h1, h2, h3, h4]
+      .map((value) => value.toString(16).padStart(8, '0'))
+      .join('');
+  }
+
+  function gitBlobSha(text) {
+    const encoder = new TextEncoder();
+    const body = encoder.encode(text);
+    const header = encoder.encode(`blob ${body.length}\0`);
+    const data = new Uint8Array(header.length + body.length);
+    data.set(header);
+    data.set(body, header.length);
+    return sha1Hex(data);
+  }
+
+  function makeGhApi(token) {
+    return async function api(path, options) {
+      const opts = options || {};
+      const headers = {
+        Accept: 'application/vnd.github+json',
+        'X-GitHub-Api-Version': '2022-11-28',
+        Authorization: `Bearer ${token}`
+      };
+      const init = { method: opts.method || 'GET', headers };
+      if (opts.body) {
+        headers['Content-Type'] = 'application/json';
+        init.body = opts.body;
+      }
+
+      let response;
+      try {
+        response = await fetch(`https://api.github.com${path}`, init);
+      } catch (err) {
+        throw new Error('Нет связи с api.github.com. Проверьте интернет или блокировку запросов.');
+      }
+
+      const raw = await response.text();
+      let data = null;
+      if (raw) {
+        try {
+          data = JSON.parse(raw);
+        } catch (err) {
+          data = null;
+        }
+      }
+
+      if (!response.ok) {
+        const detail = data && data.message ? data.message : `HTTP ${response.status}`;
+        if (response.status === 401) {
+          throw new Error('Токен недействителен или истёк (401).');
+        }
+        if (response.status === 403) {
+          throw new Error(`Доступ запрещён (403): ${detail}. Проверьте права Contents: Read and write.`);
+        }
+        if (response.status === 404) {
+          throw new Error(`Не найдено (404): ${detail}. Проверьте доступ токена к репозиторию.`);
+        }
+        if (response.status === 422) {
+          throw new Error(`GitHub отклонил операцию (422): ${detail}`);
+        }
+        throw new Error(`${detail} (HTTP ${response.status})`);
+      }
+      return data;
+    };
+  }
+
+  function saveToken(token) {
+    try {
+      localStorage.setItem(TOKEN_KEY, token);
+    } catch (err) { /* ignore */ }
+  }
+
+  function clearSavedToken() {
+    try {
+      localStorage.removeItem(TOKEN_KEY);
+    } catch (err) { /* ignore */ }
+  }
+
+  function restoreToken() {
+    let token = '';
+    try {
+      token = localStorage.getItem(TOKEN_KEY) || '';
+    } catch (err) { /* ignore */ }
+    if (token) {
+      el.ghToken.value = token;
+      el.rememberToken.checked = true;
+    }
+  }
+
+  function syncTokenStorage() {
+    const token = el.ghToken.value.trim();
+    if (el.rememberToken.checked && token) saveToken(token);
+    else clearSavedToken();
+  }
+
+  function renderPublishStatus() {
+    const info = state.publish;
+    el.publishStatus.className = 'publish-status' + (info.kind ? ' ' + info.kind : '');
+    el.publishStatus.innerHTML = esc(info.status) +
+      (info.link
+        ? ` <a href="${esc(info.link)}" target="_blank" rel="noopener">Открыть коммит</a>`
+        : '');
+  }
+
+  function setPublishStatus(text, kind, link) {
+    state.publish.status = text;
+    state.publish.kind = kind || '';
+    state.publish.link = link || '';
+    renderPublishStatus();
+  }
+
+  function updatePublishAvailability() {
+    const ready = !!state.outputs && state.loaded && !state.publish.busy;
+    el.publishBtn.disabled = !ready;
+    el.publishBtn.textContent = state.publish.busy ? 'Публикация…' : 'Опубликовать на GitHub';
+    el.publishBtn.title = !state.loaded
+      ? 'Сначала загрузите все пять текущих JSON'
+      : (!state.outputs ? 'Сначала разберите текст рецептов' : '');
+  }
+
+  function applyPublishedOutputs() {
     FILES.forEach((spec) => {
-      const stats = state.outputs[spec.file].stats;
-      totals.added += stats.added;
-      totals.updated += stats.updated;
-      totals.removed += stats.removed;
-      totals.unchanged += stats.unchanged;
-      totals.before += stats.before;
-      totals.after += stats.after;
+      const out = state.outputs[spec.file];
+      setExisting(spec, out.payload, out.text);
     });
-    return totals;
+    state.loaded = true;
+    renderLoadStatus();
+    evaluate();
+    render();
+  }
+
+  async function publishToGitHub() {
+    if (state.publish.busy || !state.outputs) return;
+    const token = el.ghToken.value.trim();
+    if (!token) {
+      setPublishStatus('Введите GitHub token.', 'error');
+      el.ghToken.focus();
+      return;
+    }
+    if (!state.loaded) {
+      setPublishStatus('Сначала загрузите все пять текущих JSON.', 'error');
+      return;
+    }
+    if (state.errors.length && !confirm(
+      `В тексте есть ошибки (${state.errors.length}). Рецепты с ошибками не попадут в коммит. Продолжить?`
+    )) {
+      return;
+    }
+
+    const message = el.commitMessage.value.trim() || defaultCommitMessage();
+    state.publish.busy = true;
+    updatePublishAvailability();
+    setPublishStatus('Проверка токена…', 'work');
+
+    try {
+      const api = makeGhApi(token);
+      const user = await api('/user');
+      const login = String((user && user.login) || '');
+      if (login.toLowerCase() !== GH.owner.toLowerCase()) {
+        throw new Error(`Токен принадлежит «${login || 'неизвестно'}», а публикация разрешена только владельцу «${GH.owner}».`);
+      }
+
+      const repo = await api(`/repos/${GH.owner}/${GH.repo}`);
+      if (!repo || !repo.permissions || !repo.permissions.push) {
+        throw new Error('У токена нет права записи в репозиторий (нужно Contents: Read and write).');
+      }
+
+      setPublishStatus('Чтение ветки main…', 'work');
+      const ref = await api(`/repos/${GH.owner}/${GH.repo}/git/ref/heads/${GH.branch}`);
+      const headSha = ref && ref.object && ref.object.sha;
+      if (!headSha) throw new Error('Не удалось получить SHA ветки.');
+
+      const commit = await api(`/repos/${GH.owner}/${GH.repo}/git/commits/${headSha}`);
+      const baseTreeSha = commit && commit.tree && commit.tree.sha;
+      if (!baseTreeSha) throw new Error('Не удалось получить дерево ветки.');
+
+      const tree = await api(`/repos/${GH.owner}/${GH.repo}/git/trees/${baseTreeSha}?recursive=1`);
+      if (tree && tree.truncated) throw new Error('Дерево репозитория слишком большое.');
+      const remote = new Map(((tree && tree.tree) || []).map((item) => [item.path, item.sha]));
+
+      // Защита от перезаписи чужих изменений: страница должна быть синхронна с GitHub.
+      FILES.forEach((spec) => {
+        const path = `${GH.dir}/${spec.file}`;
+        const remoteSha = remote.get(path);
+        if (!remoteSha) throw new Error(`В репозитории нет файла ${path}.`);
+        const existing = state.existing[spec.file];
+        if (!existing || typeof existing.text !== 'string') {
+          throw new Error(`Текущий ${spec.file} не загружен.`);
+        }
+        if (gitBlobSha(normalizeNewlines(existing.text)) !== remoteSha) {
+          throw new Error(`Файл ${spec.file} на GitHub отличается от загруженного. Нажмите «Перезагрузить» и повторите.`);
+        }
+      });
+
+      const changed = FILES.filter((spec) => (
+        gitBlobSha(state.outputs[spec.file].text) !== remote.get(`${GH.dir}/${spec.file}`)
+      ));
+      if (!changed.length) {
+        setPublishStatus('Изменений нет: файлы на GitHub уже совпадают.', 'ok');
+        return;
+      }
+
+      setPublishStatus(`Создание blob (${changed.length})…`, 'work');
+      const entries = [];
+      for (const spec of changed) {
+        const path = `${GH.dir}/${spec.file}`;
+        const blob = await api(`/repos/${GH.owner}/${GH.repo}/git/blobs`, {
+          method: 'POST',
+          body: JSON.stringify({ content: state.outputs[spec.file].text, encoding: 'utf-8' })
+        });
+        if (!blob || !blob.sha) throw new Error(`Не удалось создать blob для ${spec.file}.`);
+        entries.push({ path, mode: '100644', type: 'blob', sha: blob.sha });
+      }
+
+      setPublishStatus('Создание дерева и коммита…', 'work');
+      const newTree = await api(`/repos/${GH.owner}/${GH.repo}/git/trees`, {
+        method: 'POST',
+        body: JSON.stringify({ base_tree: baseTreeSha, tree: entries })
+      });
+      if (!newTree || !newTree.sha) throw new Error('Не удалось создать дерево.');
+
+      const newCommit = await api(`/repos/${GH.owner}/${GH.repo}/git/commits`, {
+        method: 'POST',
+        body: JSON.stringify({ message, tree: newTree.sha, parents: [headSha] })
+      });
+      if (!newCommit || !newCommit.sha) throw new Error('Не удалось создать коммит.');
+
+      setPublishStatus('Обновление ветки main…', 'work');
+      await api(`/repos/${GH.owner}/${GH.repo}/git/refs/heads/${GH.branch}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ sha: newCommit.sha, force: false })
+      });
+
+      if (el.rememberToken.checked) saveToken(token);
+      else clearSavedToken();
+
+      applyPublishedOutputs();
+      const url = `https://github.com/${GH.owner}/${GH.repo}/commit/${newCommit.sha}`;
+      setPublishStatus(
+        `Опубликовано: ${newCommit.sha.slice(0, 7)}. GitHub Pages обновится после завершения Actions.`,
+        'ok',
+        url
+      );
+      toast('Коммит отправлен на GitHub');
+    } catch (err) {
+      const text = err && err.message ? err.message : String(err || 'Ошибка публикации');
+      setPublishStatus(`Ошибка: ${text}`, 'error');
+      toast('Публикация не удалась');
+    } finally {
+      state.publish.busy = false;
+      updatePublishAvailability();
+    }
   }
 
   /* ---------- Отрисовка ---------- */
@@ -654,10 +989,7 @@
   }
 
   function renderCommit() {
-    const totals = totalStats();
-    const autoMessage = totals.added
-      ? `Обновление каталога рецептов: +${totals.added}`
-      : 'Обновление каталога рецептов';
+    const autoMessage = defaultCommitMessage();
 
     if (!el.commitMessage.value || el.commitMessage.dataset.auto === '1') {
       el.commitMessage.value = autoMessage;
@@ -683,6 +1015,7 @@
     if (!hasEntries && !hasMessages) {
       el.resultPanel.classList.add('hidden');
       el.exportPanel.classList.add('hidden');
+      updatePublishAvailability();
       return;
     }
 
@@ -701,6 +1034,7 @@
       state.outputs = null;
       el.exportPanel.classList.add('hidden');
     }
+    updatePublishAvailability();
   }
 
   /* ---------- Скачивание и копирование ---------- */
@@ -967,6 +1301,26 @@
       if (action === 'view') showJson(file, output.text);
     });
 
+    el.toggleToken.addEventListener('click', () => {
+      const hidden = el.ghToken.type === 'password';
+      el.ghToken.type = hidden ? 'text' : 'password';
+      el.toggleToken.textContent = hidden ? 'Скрыть' : 'Показать';
+    });
+    el.rememberToken.addEventListener('change', () => {
+      syncTokenStorage();
+      toast(el.rememberToken.checked ? 'Токен сохранён в этом браузере' : 'Сохранённый токен удалён');
+    });
+    el.ghToken.addEventListener('change', () => {
+      if (el.rememberToken.checked) syncTokenStorage();
+    });
+    el.ghToken.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter') {
+        event.preventDefault();
+        publishToGitHub();
+      }
+    });
+    el.publishBtn.addEventListener('click', publishToGitHub);
+
     el.commitMessage.addEventListener('input', () => {
       el.commitMessage.dataset.auto = '0';
       if (state.outputs) renderCommit();
@@ -995,7 +1349,10 @@
     if (draft) el.text.value = draft;
 
     if (global.EonTheme) global.EonTheme.bindToggle(el.themeBtn);
+    restoreToken();
     bindEvents();
+    renderPublishStatus();
+    updatePublishAvailability();
     loadExisting();
   }
 
@@ -1005,7 +1362,9 @@
     parseText,
     buildOutput,
     makeZip,
-    loadExisting
+    loadExisting,
+    gitBlobSha,
+    publishToGitHub
   };
 
   init();

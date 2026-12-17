@@ -7,7 +7,7 @@
 <meta name="theme-color" content="#f4f1ea">
 <title>Редактор каталога рецептов — Эон Света</title>
 <link rel="stylesheet" href="css/theme.css?v=1">
-<link rel="stylesheet" href="css/editor.css?v=1">
+<link rel="stylesheet" href="css/editor.css?v=2">
 <script src="js/core/theme.js?v=1"></script>
 </head>
 <body>
@@ -101,26 +101,61 @@
     <section class="panel hidden" id="exportPanel">
       <div class="panel-head">
         <div>
-          <h2>3. Файлы и коммит</h2>
-          <p class="panel-sub">Скачайте ZIP, распакуйте в <code>public/data/recipes/</code> и запустите скрипт.</p>
+          <h2>3. Файлы и публикация</h2>
+          <p class="panel-sub">Опубликуйте изменения напрямую в GitHub или скачайте ZIP для локального коммита.</p>
         </div>
         <div class="panel-actions">
-          <button class="btn primary" id="downloadZip" type="button">Скачать ZIP</button>
+          <button class="btn ghost" id="downloadZip" type="button">Скачать ZIP</button>
           <button class="btn ghost" id="downloadAll" type="button">Скачать по отдельности</button>
         </div>
       </div>
       <div id="exportWarning"></div>
       <div class="file-grid" id="fileCards"></div>
 
+      <div class="publish-box" id="publishBox">
+        <h3>Прямая публикация в GitHub</h3>
+        <p class="panel-sub">
+          Коммит в <code>MaJaNames/LightEon</code> (<code>main</code>) через GitHub API.
+          Доступно только владельцу <code>MaJaNames</code> — нужен токен с правом
+          <code>Contents: Read and write</code>.
+        </p>
+        <div class="token-row">
+          <label class="field token-field">
+            <span>GitHub token (fine-grained PAT или classic с правом repo)</span>
+            <input id="ghToken" type="password" autocomplete="off" spellcheck="false"
+              placeholder="github_pat_… / ghp_…">
+          </label>
+          <button class="btn ghost" id="toggleToken" type="button">Показать</button>
+        </div>
+        <label class="check-line">
+          <input type="checkbox" id="rememberToken">
+          <span>Запомнить токен в этом браузере (localStorage)</span>
+        </label>
+        <div class="publish-actions">
+          <button class="btn primary" id="publishBtn" type="button" disabled>Опубликовать на GitHub</button>
+          <span class="publish-status" id="publishStatus" aria-live="polite"></span>
+        </div>
+        <p class="hint">
+          Создайте fine-grained PAT:
+          <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">Settings →
+          Personal access tokens → Fine-grained tokens</a>.
+          Repository access: <b>Only select repositories → LightEon</b>.
+          Repository permissions: <b>Contents: Read and write</b> (Metadata read-only добавится сам).
+          Токен отправляется только на <code>api.github.com</code> и не попадает в репозиторий.
+          Перед коммитом проверяется, что владелец токена — <code>MaJaNames</code>,
+          а файлы на GitHub не менялись с момента загрузки страницы.
+        </p>
+      </div>
+
       <div class="commit-box">
-        <h3>Коммит и публикация</h3>
+        <h3>Локальный коммит (запасной вариант)</h3>
         <ol class="commit-steps">
           <li>Распакуйте ZIP в <code>public/data/recipes/</code> с заменой файлов.</li>
           <li>Проверьте <code>git status --short</code>: должны измениться только пять JSON.</li>
           <li>Запустите скрипт из корня репозитория — он проверит JSON и закоммитит только каталог.</li>
         </ol>
         <label class="field wide">
-          <span>Сообщение коммита</span>
+          <span>Сообщение коммита (для GitHub и локального скрипта)</span>
           <input id="commitMessage" type="text" autocomplete="off" spellcheck="false">
         </label>
         <pre class="command"><code id="commitCommand"></code></pre>
@@ -155,6 +190,6 @@
 <script src="js/checklist/config.js?v=18"></script>
 <script src="js/checklist/utils.js?v=18"></script>
 <script src="js/checklist/parser.js?v=18"></script>
-<script src="js/editor.js?v=1"></script>
+<script src="js/editor.js?v=2"></script>
 </body>
 </html>
