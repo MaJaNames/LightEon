@@ -129,10 +129,9 @@ function parseRecipes(text) {
 
 function recipeToText(recipe) {
   const head = `Рецепт ${recipe.num}.${recipe.type ? ` [${recipe.type}]` : ''} ${recipe.title}${recipe.rarity ? ` [${recipe.rarity}]` : ''}`;
-  const lines = [head, `:efir: Эфир: ${recipe.ether}`];
+  const lines = [head, `Эфир: ${recipe.ether}`];
   recipe.items.forEach((item) => {
-    const icon = item.icon || ICON_DEFAULT[item.cat] || 'Leaf_Coin';
-    lines.push(`:${icon}:[${item.cat}] ${item.name} (${item.need})`);
+    lines.push(`[${item.cat}] ${item.name} (${item.need})`);
   });
   return lines.join('\n');
 }
