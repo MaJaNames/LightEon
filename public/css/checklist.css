@@ -775,7 +775,7 @@ button.catalog-item:focus-visible {
   stroke-width: 3.5; stroke-linecap: round;
 }
 .map-route-seg {
-  stroke: var(--accent); stroke-width: 6; stroke-linecap: round; stroke-opacity: .84;
+  stroke: var(--route-arrow); stroke-width: 6; stroke-linecap: round; stroke-opacity: .84;
 }
 .map-route-arrow {
   fill: var(--route-arrow); stroke: var(--panel); stroke-width: 3; stroke-linejoin: round;

@@ -1986,7 +1986,7 @@ function mapExportSvg(selected, route) {
   const routeLines = routeSegments.length
     ? `<g>${routeSegments.map(({ from, to }) => (
         `<line x1="${from.x.toFixed(1)}" y1="${from.y.toFixed(1)}" x2="${to.x.toFixed(1)}" y2="${to.y.toFixed(1)}" ` +
-        `stroke="${colors.accent}" stroke-opacity=".86" stroke-width="6" stroke-linecap="round"/>`
+        `stroke="${colors.routeArrow}" stroke-opacity=".86" stroke-width="6" stroke-linecap="round"/>`
       )).join('')}</g>`
     : '';
   const routeArrows = routeSegments.length
