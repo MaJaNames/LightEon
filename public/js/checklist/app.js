@@ -1477,6 +1477,34 @@ function renderCatalog() {
 /* ---------- Карта мира ---------- */
 const MAP_BADGE_LIMIT = 9;
 
+function mapChanceText(entry) {
+  return entry && entry.chance ? String(entry.chance).trim() : '';
+}
+
+function mapRarityText(code) {
+  if (!code) return '';
+  return rarityLabel(code) || String(code);
+}
+
+function mapRarityColor(code) {
+  return (CK.RARITY_COLORS || {})[code] || '';
+}
+
+function mapChanceHTML(entry, extraClass) {
+  const chance = mapChanceText(entry);
+  if (!chance) return '';
+  const cls = extraClass ? `map-chance ${extraClass}` : 'map-chance';
+  return `<span class="${cls}" title="Шанс выпадения: ${esc(chance)}" aria-label="Шанс выпадения: ${esc(chance)}">${esc(chance)}</span>`;
+}
+
+function mapRarityHTML(code, extraClass) {
+  const name = mapRarityText(code);
+  if (!name) return '';
+  const color = mapRarityColor(code) || 'var(--muted)';
+  const cls = extraClass ? `map-rarity ${extraClass}` : 'map-rarity';
+  return `<span class="${cls}" style="--rar:${esc(color)}" title="Редкость: ${esc(name)}" aria-label="Редкость: ${esc(name)}">${esc(name)}</span>`;
+}
+
 function mapSelectableAtlas() {
   return (CK.ATLAS || []).filter((entry) => CK.mapEntrySelectable(entry));
 }
@@ -1603,7 +1631,7 @@ function mapPickerState() {
   const query = String(state.mapQuery || '').trim().toLowerCase();
   const filtered = mapSelectableAtlas().filter((entry) => {
     if (!query) return true;
-    const haystack = [entry.name, entry.activity, entry.rarity, entry.rarityWord, (entry.locations || []).join(' ')].join(' ').toLowerCase();
+    const haystack = [entry.name, entry.activity, entry.rarity, entry.rarityWord, entry.chance, (entry.locations || []).join(' ')].join(' ').toLowerCase();
     return haystack.includes(query);
   });
   const rank = new Map((CK.ATLAS_RARITY_ORDER || []).map((code, index) => [code, index]));
@@ -1631,7 +1659,7 @@ function mapPickerListHTML(data) {
         <input type="checkbox" data-map-res="${esc(entry.key)}"${picked ? ' checked' : ''}>
         <span class="map-opt-mark${picked ? ' on' : ''}"${picked ? ` style="--res:${picked.color}"` : ''}>${picked ? picked.num : ''}</span>
         <span class="map-opt-name">${esc(entry.name)}</span>
-        ${rarityBadgeHTML(entry.rarity)}
+        <span class="map-opt-tags">${mapRarityHTML(entry.rarity)}${mapChanceHTML(entry)}</span>
       </label>`;
     }).join('')}</div>
   </section>`).join('');
@@ -1664,11 +1692,19 @@ function mapLegendHTML(selected) {
   }
   return `<div class="map-legend-list">${selected.map((item) => {
     const places = item.entry.allLocations ? 'Все локации' : (item.entry.locations || []).join(', ');
-    const title = `${item.entry.name}${places ? ` — ${places}` : ''}`;
+    const rarity = mapRarityText(item.entry.rarity);
+    const chance = mapChanceText(item.entry);
+    const details = [
+      rarity ? `редкость: ${rarity}` : '',
+      chance ? `шанс: ${chance}` : '',
+      places ? `где искать: ${places}` : ''
+    ].filter(Boolean).join('; ');
+    const title = `${item.entry.name}${details ? ` — ${details}` : ''}`;
     return `<button class="map-chip" type="button" data-map-remove="${esc(item.key)}" title="${esc(title)}. Нажмите, чтобы убрать.">
       <span class="map-chip-num" style="--res:${item.color}">${item.num}</span>
       <span class="map-chip-name">${esc(item.entry.name)}</span>
-      <span class="map-chip-rarity">${esc(item.entry.rarity)}</span>
+      ${mapRarityHTML(item.entry.rarity, 'map-pill-sm')}
+      ${mapChanceHTML(item.entry, 'map-pill-sm')}
       <span class="map-chip-x" aria-hidden="true">✕</span>
     </button>`;
   }).join('')}</div>`;
@@ -1691,8 +1727,75 @@ function mapExportColors() {
     muted: mapExportCssVar('--muted', '#6d675d'),
     line: mapExportCssVar('--line', '#e2dccf'),
     accent: mapExportCssVar('--accent', '#8a5a2b'),
+    accentSoft: mapExportCssVar('--accent-soft', '#f0e3d2'),
     accentInk: mapExportCssVar('--accent-ink', '#6b431f')
   };
+}
+
+function mapExportParseColor(color) {
+  const text = String(color || '').trim();
+  const hex = text.match(/^#([0-9a-f]{3}|[0-9a-f]{6})$/i);
+  if (hex) {
+    let value = hex[1];
+    if (value.length === 3) value = value.split('').map((ch) => ch + ch).join('');
+    return {
+      r: parseInt(value.slice(0, 2), 16),
+      g: parseInt(value.slice(2, 4), 16),
+      b: parseInt(value.slice(4, 6), 16)
+    };
+  }
+  const rgb = text.match(/^rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)/i);
+  if (rgb) return { r: Number(rgb[1]), g: Number(rgb[2]), b: Number(rgb[3]) };
+  return { r: 0, g: 0, b: 0 };
+}
+
+function mapExportMix(color, base, weight) {
+  const first = mapExportParseColor(color);
+  const second = mapExportParseColor(base);
+  const w = Math.max(0, Math.min(1, Number(weight) || 0));
+  const mix = (a, b) => Math.round(a * w + b * (1 - w));
+  return `rgb(${mix(first.r, second.r)}, ${mix(first.g, second.g)}, ${mix(first.b, second.b)})`;
+}
+
+function mapExportRoundRect(ctx, x, y, w, h, radius) {
+  const r = Math.min(radius, w / 2, h / 2);
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.lineTo(x + w - r, y);
+  ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+  ctx.lineTo(x + w, y + h - r);
+  ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+  ctx.lineTo(x + r, y + h);
+  ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+  ctx.lineTo(x, y + r);
+  ctx.quadraticCurveTo(x, y, x + r, y);
+  ctx.closePath();
+}
+
+const MAP_EXPORT_PILL_H = 18;
+const MAP_EXPORT_PILL_PAD = 7;
+const MAP_EXPORT_PILL_GAP = 5;
+const MAP_EXPORT_PILL_FONT_RARITY = `700 10px ${MAP_EXPORT_FONT_SANS}`;
+const MAP_EXPORT_PILL_FONT_CHANCE = '700 10px ui-monospace, Consolas, monospace';
+
+function mapExportPillWidth(ctx, text, font) {
+  ctx.font = font;
+  return Math.ceil(ctx.measureText(String(text || '')).width) + MAP_EXPORT_PILL_PAD * 2;
+}
+
+function mapExportDrawPill(ctx, x, cy, width, text, style) {
+  const height = MAP_EXPORT_PILL_H;
+  mapExportRoundRect(ctx, x, cy - height / 2, width, height, height / 2);
+  ctx.fillStyle = style.fill;
+  ctx.fill();
+  ctx.strokeStyle = style.stroke;
+  ctx.lineWidth = 1;
+  ctx.stroke();
+  ctx.fillStyle = style.text;
+  ctx.font = style.font;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(String(text || ''), x + width / 2, cy + 0.5);
 }
 
 function mapExportLabelLines(name) {
@@ -1792,7 +1895,7 @@ function mapExportLayout(selected) {
   const count = selected.length;
   const cols = count === 0 ? 1 : (count <= 8 ? 1 : (count <= 24 ? 2 : 3));
   const rows = count ? Math.ceil(count / cols) : 0;
-  const rowH = 26;
+  const rowH = 28;
   const legendTop = headerH + height + 16;
   const legendTitleH = count ? 26 : 0;
   const legendH = count ? legendTitleH + rows * rowH + 8 : 32;
@@ -1882,13 +1985,13 @@ async function mapExportCanvas(selected) {
   if (!selected.length) {
     ctx.fillStyle = colors.muted;
     ctx.font = `12px ${MAP_EXPORT_FONT_SANS}`;
-    ctx.fillText('Отметьте ресурсы на карте — они появятся здесь с номерами и цветами.', layout.padX, layout.legendTop + 19);
+    ctx.fillText('Отметьте ресурсы на карте — они появятся здесь с номерами, редкостью и шансом.', layout.padX, layout.legendTop + 19);
     return canvas;
   }
 
   ctx.fillStyle = colors.ink;
   ctx.font = `600 13px ${MAP_EXPORT_FONT_SANS}`;
-  ctx.fillText('Ресурсы на карте', layout.padX, layout.legendTop + 18);
+  ctx.fillText('Ресурсы на карте · редкость и шанс', layout.padX, layout.legendTop + 18);
 
   const gap = 16;
   const colW = (layout.width - layout.padX * 2 - gap * (layout.cols - 1)) / layout.cols;
@@ -1898,7 +2001,7 @@ async function mapExportCanvas(selected) {
     const col = Math.floor(index / layout.rows);
     const row = index % layout.rows;
     const x = layout.padX + col * (colW + gap);
-    const cy = startY + row * layout.rowH + 12;
+    const cy = startY + row * layout.rowH + layout.rowH / 2 - 1;
 
     ctx.beginPath();
     ctx.arc(x + 9, cy, 8.5, 0, Math.PI * 2);
@@ -1909,19 +2012,40 @@ async function mapExportCanvas(selected) {
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(String(item.num), x + 9, cy + 0.5);
-    ctx.textAlign = 'left';
-    ctx.textBaseline = 'alphabetic';
 
-    const rarity = `[${item.entry.rarity || ''}]`;
+    const rarityName = mapRarityText(item.entry.rarity);
+    const chanceText = mapChanceText(item.entry);
+    const rarityW = rarityName ? mapExportPillWidth(ctx, rarityName, MAP_EXPORT_PILL_FONT_RARITY) : 0;
+    const chanceW = chanceText ? mapExportPillWidth(ctx, chanceText, MAP_EXPORT_PILL_FONT_CHANCE) : 0;
+    const tagsW = rarityW + (rarityW && chanceW ? MAP_EXPORT_PILL_GAP : 0) + chanceW;
+
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
     ctx.font = `600 12px ${MAP_EXPORT_FONT_SANS}`;
-    const rarityW = 32;
-    const name = mapExportFitText(ctx, item.entry.name, Math.max(40, colW - 22 - rarityW));
+    const nameMax = Math.max(40, colW - 22 - (tagsW ? 8 : 0) - tagsW);
+    const name = mapExportFitText(ctx, item.entry.name, nameMax);
     ctx.fillStyle = colors.ink;
-    ctx.fillText(name, x + 22, cy + 4);
-    const nameW = ctx.measureText(name).width;
-    ctx.font = '600 10px ui-monospace, Consolas, monospace';
-    ctx.fillStyle = colors.muted;
-    ctx.fillText(rarity, x + 22 + nameW + 5, cy + 4);
+    ctx.fillText(name, x + 22, cy + 0.5);
+
+    let tagX = x + colW - tagsW;
+    if (rarityName) {
+      const color = mapRarityColor(item.entry.rarity) || colors.muted;
+      mapExportDrawPill(ctx, tagX, cy, rarityW, rarityName, {
+        fill: mapExportMix(color, colors.bg, 0.16),
+        stroke: mapExportMix(color, colors.bg, 0.52),
+        text: mapExportMix(color, colors.ink, 0.62),
+        font: MAP_EXPORT_PILL_FONT_RARITY
+      });
+      tagX += rarityW + (chanceText ? MAP_EXPORT_PILL_GAP : 0);
+    }
+    if (chanceText) {
+      mapExportDrawPill(ctx, tagX, cy, chanceW, chanceText, {
+        fill: colors.accentSoft,
+        stroke: mapExportMix(colors.accent, colors.bg, 0.45),
+        text: colors.accentInk,
+        font: MAP_EXPORT_PILL_FONT_CHANCE
+      });
+    }
   });
 
   return canvas;
@@ -2235,7 +2359,6 @@ function mapLocationRowHTML(entry, selectable) {
   const canPick = selectable !== false && CK.mapEntrySelectable(entry);
   const selected = canPick && mapSelectedList().includes(entry.key);
   const meta = [
-    entry.chance ? `шанс: ${entry.chance}` : '',
     entry.upto ? `до: ${entry.upto}` : '',
     entry.stock ? `запас: ${entry.stock}` : ''
   ].filter(Boolean).join(' · ');
@@ -2243,7 +2366,7 @@ function mapLocationRowHTML(entry, selectable) {
     ? `<button class="map-loc-pick${selected ? ' on' : ''}" type="button" data-map-pick="${esc(entry.key)}" title="${selected ? 'Ресурс уже выбран на карте' : 'Показать ресурс на карте'}">${selected ? '✓ На карте' : '＋ На карту'}</button>`
     : '<span class="map-loc-everywhere" title="Ресурс доступен во всех локациях и не отмечается на карте">Везде</span>';
   return `<div class="map-loc-row">
-    <span class="map-loc-name">${esc(entry.name)}</span>${rarityBadgeHTML(entry.rarity)}
+    <span class="map-loc-name">${esc(entry.name)}</span>${mapRarityHTML(entry.rarity)}${mapChanceHTML(entry)}
     ${meta ? `<span class="map-loc-meta">${esc(meta)}</span>` : ''}
     ${actionHTML}
   </div>`;
