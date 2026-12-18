@@ -15,6 +15,23 @@
     'Ядра существ'
   ];
 
+  // Группы-тэги ресурсов: понять, к чему относится ресурс, без знания категорий игры.
+  const RESOURCE_TAG_STYLES = {
+    common: { label: 'Общие', color: '#8a72b0' },
+    hunt: { label: 'Охота', color: '#b56450' },
+    gather: { label: 'Собирательство', color: '#5a9757' },
+    ore: { label: 'Добыча руды', color: '#647d9e' },
+    fish: { label: 'Рыбалка', color: '#3f93b0' }
+  };
+  const ACTIVITY_TAG_KEYS = {
+    'Охота': 'hunt',
+    'Собирательство': 'gather',
+    'Добыча руды': 'ore',
+    'Рыбалка': 'fish',
+    'Пустые печати и символы': 'common',
+    'Ядра существ': 'common'
+  };
+
   const WORD_TO_CODE = {};
   Object.keys(RARITY).forEach((code) => {
     WORD_TO_CODE[String(RARITY[code]).toLowerCase()] = code;
@@ -165,6 +182,39 @@
     return entry ? entry.key : '';
   }
 
+  function atlasEntryByKey(key) {
+    return byKey.get(key) || null;
+  }
+
+  function resourceTagKey(activity, name) {
+    const act = String(activity || '').trim();
+    if (!act) return '';
+    const base = stripRarityNote(name).base.toLowerCase();
+    if (act === 'Собирательство' && base === 'эссенция эфира') return 'common';
+    return ACTIVITY_TAG_KEYS[act] || '';
+  }
+
+  function resourceTagInfo(entry) {
+    const source = typeof entry === 'string' ? { activity: entry } : (entry || {});
+    const activity = String(source.activity || '').trim();
+    if (!activity) return null;
+    const key = resourceTagKey(activity, source.name);
+    const style = RESOURCE_TAG_STYLES[key] || { label: activity, color: '#8a8276' };
+    const cat = String(source.cat || '').trim();
+    const titleParts = [];
+    if (key === 'common') titleParts.push('Общие ресурсы');
+    titleParts.push(activity);
+    if (cat) titleParts.push(`тег предмета [${cat}]`);
+    return {
+      key: key || 'other',
+      label: style.label,
+      color: style.color,
+      activity,
+      cat,
+      title: titleParts.join(' · ')
+    };
+  }
+
   function resolveLegacyFromRecipes(entries, baseLower, legacyKey, recipes, exactOnly) {
     let found = '';
     for (const recipe of recipes) {
@@ -229,9 +279,13 @@
     ATLAS_LOCATIONS: locations,
     ATLAS_RARITY_ORDER: RARITY_ORDER,
     ATLAS_ALL_LOCATIONS: ALL_LOCATIONS,
+    RESOURCE_TAG_STYLES,
     stripRarityNote,
     atlasEntryForItem,
+    atlasEntryByKey,
     atlasKeyForItem,
+    resourceTagKey,
+    resourceTagInfo,
     migrateInventory
   });
 })(window);

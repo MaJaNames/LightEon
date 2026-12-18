@@ -51,8 +51,27 @@ function toast(message) {
   toastTimer = setTimeout(() => toastEl.classList.remove('show'), 2300);
 }
 
+function resourceTagHTML(entry, extraClass) {
+  const tag = CK.resourceTagInfo ? CK.resourceTagInfo(entry) : null;
+  if (!tag) return '';
+  const cls = `res-tag${extraClass ? ` ${extraClass}` : ''}`;
+  return `<span class="${cls}" style="--tag:${esc(tag.color)}" title="${esc(tag.title)}">${esc(tag.label)}</span>`;
+}
+
+function resourceTagForItem(item, extraClass) {
+  const entry = CK.atlasEntryForItem ? CK.atlasEntryForItem(item) : null;
+  return entry ? resourceTagHTML(entry, extraClass) : '';
+}
+
 function selectedRecipe() {
   return state.recipes.find((recipe) => recipe.id === state.selectedId) || null;
+}
+
+function itemTagSearchText(item) {
+  const entry = CK.atlasEntryForItem ? CK.atlasEntryForItem(item) : null;
+  if (!entry) return '';
+  const tag = CK.resourceTagInfo ? CK.resourceTagInfo(entry) : null;
+  return [tag ? tag.label : '', entry.activity, entry.cat ? `[${entry.cat}]` : ''].join(' ');
 }
 
 function matchesQuery(recipe, query) {
@@ -60,7 +79,8 @@ function matchesQuery(recipe, query) {
     'рецепт', recipe.num, recipe.title, recipe.type, recipe.rarity,
     ...recipe.items.map((item) => item.name),
     ...recipe.items.map((item) => catInfo(item.cat).label),
-    ...recipe.items.map((item) => rarityLabel(itemRarity(item)))
+    ...recipe.items.map((item) => rarityLabel(itemRarity(item))),
+    ...recipe.items.map(itemTagSearchText)
   ].join(' ').toLowerCase();
   return haystack.includes(query);
 }
@@ -203,12 +223,13 @@ function rowHTML(kind, idx, item, need, have) {
   const info = catInfo(cat);
   const parts = splitName(item.name);
   const rarity = itemRarity(item);
+  const tagHTML = resourceTagForItem(item);
   const done = need > 0 && have >= need;
   const baseTitle = need !== item.need ? ` title="Базово: ${fmt(item.need)}"` : '';
   return `<div class="row${done ? ' done' : ''}" data-kind="${kind}" data-idx="${idx}" data-key="${esc(itemKey(item))}">
     <span class="cat-icon" style="--cat:${info.color}" title="${esc(info.label)}">${catIcon(cat)}</span>
     <div class="row-main" data-act="where">
-      <div class="row-name">${esc(parts.base)}${parts.note ? `<span class="soft">${esc(parts.note)}</span>` : ''}${rarity ? rarityBadgeHTML(rarity) : ''}</div>
+      <div class="row-name">${esc(parts.base)}${parts.note ? `<span class="soft">${esc(parts.note)}</span>` : ''}${rarity ? rarityBadgeHTML(rarity) : ''}${tagHTML}</div>
       <div class="row-sub"><span>${esc(info.label)}</span><span>${fmt(have)} / ${fmt(need)}</span></div>
       <div class="row-bar"><i style="width:${pct(have, need)}%"></i></div>
     </div>
@@ -229,8 +250,9 @@ function openWhereToGet(key) {
   }
   const bodyHTML = entry
     ? `<div class="where-body">
-        <div class="where-title">${esc(entry.name)}</div>
+        <div class="where-title">${esc(entry.name)} ${resourceTagHTML(entry)}</div>
         <div class="where-row"><span>Категория</span><span>${esc(catInfo(entry.cat).label)}</span></div>
+        <div class="where-row"><span>Тег предмета</span><span>[${esc(entry.cat)}]</span></div>
         <div class="where-row"><span>Занятие</span><span>${esc(entry.activity)}</span></div>
         <div class="where-row"><span>Редкость</span><span>${esc(entry.rarityWord)}</span></div>
         <div class="where-row"><span>Места добычи</span><span>${entry.allLocations ? 'Все локации' : (entry.locations.length ? entry.locations.join(', ') : 'нет данных')}</span></div>
@@ -544,6 +566,8 @@ function aggregateResources(recipes) {
 function summaryEntryHTML(entry) {
   const info = catInfo(entry.cat);
   const parts = splitName(entry.name);
+  const atlasEntry = CK.atlasEntryByKey ? CK.atlasEntryByKey(entry.key) : null;
+  const tagHTML = atlasEntry ? resourceTagHTML(atlasEntry) : '';
   const done = entry.need > 0 && entry.got >= entry.need;
   const expanded = summaryExpanded.has(entry.key);
   const remaining = Math.max(0, entry.need - entry.got);
@@ -573,7 +597,7 @@ function summaryEntryHTML(entry) {
       <button class="sum-exp" type="button" data-act="sumexp" data-key="${esc(entry.key)}" aria-expanded="${expanded ? 'true' : 'false'}" aria-label="Показать разбивку по рецептам">
         <span class="cat-icon" style="--cat:${info.color}">${catIcon(entry.cat)}</span>
         <span class="sum-main">
-          <span class="sum-name">${esc(parts.base)}${parts.note ? `<span class="soft">${esc(parts.note)}</span>` : ''}${entry.rarity ? rarityBadgeHTML(entry.rarity) : ''}${recipesLabel}</span>
+          <span class="sum-name">${esc(parts.base)}${parts.note ? `<span class="soft">${esc(parts.note)}</span>` : ''}${entry.rarity ? rarityBadgeHTML(entry.rarity) : ''}${tagHTML}${recipesLabel}</span>
           <span class="sum-sub">${esc(sub)}</span>
           <span class="sum-bar"><i style="width:${pct(entry.got, entry.need)}%"></i></span>
         </span>
@@ -602,10 +626,15 @@ function filterSummaryEntries(entries, query, hideDone) {
   const q = String(query || '').trim().toLowerCase();
   if (q) {
     list = list.filter((entry) => {
+      const atlasEntry = CK.atlasEntryByKey ? CK.atlasEntryByKey(entry.key) : null;
+      const tag = atlasEntry && CK.resourceTagInfo ? CK.resourceTagInfo(atlasEntry) : null;
       const hay = [
         entry.name,
         catInfo(entry.cat).label,
         rarityLabel(entry.rarity),
+        tag ? tag.label : '',
+        atlasEntry ? atlasEntry.activity : '',
+        atlasEntry && atlasEntry.cat ? `[${atlasEntry.cat}]` : '',
         ...entry.recipes.map((part) => `${part.recipe.num} ${part.recipe.title}`)
       ].join(' ').toLowerCase();
       return hay.includes(q);
@@ -874,12 +903,15 @@ function filterInventoryEntries(entries) {
       if (!(entry.need > 0 && have < entry.need)) return false;
     }
     if (query) {
+      const tag = CK.resourceTagInfo ? CK.resourceTagInfo(entry) : null;
       const hay = [
         entry.name,
         entry.activity,
         entry.rarity || '',
         entry.rarityWord || '',
         catInfo(entry.cat).label,
+        tag ? tag.label : '',
+        entry.cat ? `[${entry.cat}]` : '',
         entry.allLocations ? CK.ATLAS_ALL_LOCATIONS || 'Все локации' : '',
         ...entry.locations,
         ...entry.recipes.map((part) => `${part.recipe.num} ${part.recipe.title}`)
@@ -926,7 +958,10 @@ function inventoryEntryHTML(entry, activeLocations) {
   } else {
     where = '<span class="inv-locs">нет данных в атласе</span>';
   }
-  const stats = [`<span class="inv-tag">${esc(entry.activity)}</span>`];
+  const stats = [];
+  const tagHTML = resourceTagHTML(entry);
+  if (tagHTML) stats.push(tagHTML);
+  else stats.push(`<span class="inv-tag">${esc(entry.activity)}</span>`);
   if (entry.inAtlas) {
     stats.push(`<span>Редкость: ${esc(entry.rarityWord)}</span>`);
     if (entry.chance) stats.push(`<span>Шанс: ${esc(entry.chance)}</span>`);
@@ -1175,7 +1210,8 @@ function catalogMatchesQuery(recipe, query) {
     recipe.rarity, RARITY[recipe.rarity] || '',
     ...recipe.items.map((item) => item.name),
     ...recipe.items.map((item) => catInfo(item.cat).label),
-    ...recipe.items.map((item) => rarityLabel(itemRarity(item)))
+    ...recipe.items.map((item) => rarityLabel(itemRarity(item))),
+    ...recipe.items.map(itemTagSearchText)
   ].join(' ').toLowerCase();
   return haystack.includes(query);
 }
@@ -1220,18 +1256,21 @@ function openCatalogItem(recipeKey, itemIndex) {
   const atlasEntry = CK.atlasEntryForItem ? CK.atlasEntryForItem(item) : null;
   const rarity = atlasEntry ? atlasEntry.rarity : itemRarity(item);
   const info = catInfo(atlasEntry && CATS[atlasEntry.cat] ? atlasEntry.cat : cat);
+  const tagHTML = atlasEntry ? resourceTagHTML(atlasEntry) : '';
   const have = invAmount(itemKey(item));
   const related = catalogItemRelatedCount(item);
   const mapButton = atlasEntry && CK.mapEntrySelectable && CK.mapEntrySelectable(atlasEntry)
     ? `<button class="btn ghost" type="button" data-map-pick="${esc(atlasEntry.key)}">Показать на карте</button>`
     : '';
   const atlasRows = atlasEntry
-    ? `<div class="where-row"><span>Занятие</span><span>${esc(atlasEntry.activity)}</span></div>
+    ? `<div class="where-row"><span>Тег предмета</span><span>[${esc(atlasEntry.cat)}]</span></div>
+       <div class="where-row"><span>Занятие</span><span>${esc(atlasEntry.activity)}</span></div>
        <div class="where-row"><span>Места добычи</span><span>${atlasEntry.allLocations ? 'Все локации' : (atlasEntry.locations.length ? atlasEntry.locations.join(', ') : 'нет данных')}</span></div>
        ${atlasEntry.chance ? `<div class="where-row"><span>Шанс</span><span>${esc(atlasEntry.chance)}</span></div>` : ''}
        ${atlasEntry.upto ? `<div class="where-row"><span>До</span><span>${esc(atlasEntry.upto)}</span></div>` : ''}
        ${atlasEntry.stock ? `<div class="where-row"><span>Запас</span><span>${esc(atlasEntry.stock)}</span></div>` : ''}`
-    : '<div class="where-meta">Для этого ресурса нет данных из справочника.</div>';
+    : `<div class="where-row"><span>Тег предмета</span><span>[${esc(cat)}]</span></div>
+       <div class="where-meta">Для этого ресурса нет данных из справочника.</div>`;
   const bodyHTML = `<div class="where-body">
       <div class="where-row"><span>Категория</span><span>${esc(info.label)}</span></div>
       <div class="where-row"><span>Редкость</span><span>${rarity ? `${rarityBadgeHTML(rarity)} ${esc(rarityLabel(rarity) || '')}` : '—'}</span></div>
@@ -1242,7 +1281,7 @@ function openCatalogItem(recipeKey, itemIndex) {
     </div>`;
   openModal(`<div class="modal-card">
     <div class="modal-head">
-      <h2>${esc(baseName)}</h2>
+      <h2>${esc(baseName)}</h2>${tagHTML}
       <button class="icon-btn" type="button" data-close aria-label="Закрыть">✕</button>
     </div>
     <div class="modal-body">${bodyHTML}</div>
@@ -1260,9 +1299,13 @@ function catalogRecipeCardHTML(recipe, existingKeys) {
   const items = recipe.items.map((item, idx) => {
     const info = catInfo(item.cat);
     const rarity = itemRarity(item);
-    return `<button class="catalog-item" type="button" data-catalog-item="${esc(recipe.key)}" data-item-idx="${idx}" title="${esc(info.label)} — нажмите, чтобы узнать подробнее">
+    const atlasEntry = CK.atlasEntryForItem ? CK.atlasEntryForItem(item) : null;
+    const tagInfo = atlasEntry && CK.resourceTagInfo ? CK.resourceTagInfo(atlasEntry) : null;
+    const tagTitle = tagInfo ? ` · ${tagInfo.title}` : '';
+    return `<button class="catalog-item" type="button" data-catalog-item="${esc(recipe.key)}" data-item-idx="${idx}" title="${esc(info.label)}${esc(tagTitle)} — нажмите, чтобы узнать подробнее">
       <span class="catalog-item-cat" style="--cat:${info.color}">${catIcon(item.cat)}</span>
       <span class="catalog-item-name">${esc(item.name)}</span>
+      ${resourceTagForItem(item, 'res-tag-sm')}
       ${rarity ? rarityBadgeHTML(rarity) : ''}
       <b class="catalog-item-need">×${fmt(item.need)}</b>
     </button>`;
@@ -1661,6 +1704,7 @@ function mapRouteSummaryHTML(selected, route) {
       return `<span class="map-route-res${count ? '' : ' is-zero'}" title="${esc(item.entry.name)} — затронут ${countWord}">
         <span class="map-chip-num" style="--res:${item.color}">${item.num}</span>
         <span class="map-route-res-name">${esc(item.entry.name)}</span>
+        ${resourceTagHTML(item.entry, 'res-tag-sm')}
         <b class="map-route-res-count">×${fmt(count)}</b>
       </span>`;
     }).join('')}</div>`;
@@ -1769,7 +1813,12 @@ function mapPickerState() {
   const query = String(state.mapQuery || '').trim().toLowerCase();
   const filtered = mapSelectableAtlas().filter((entry) => {
     if (!query) return true;
-    const haystack = [entry.name, entry.activity, entry.rarity, entry.rarityWord, entry.chance, (entry.locations || []).join(' ')].join(' ').toLowerCase();
+    const tag = CK.resourceTagInfo ? CK.resourceTagInfo(entry) : null;
+    const haystack = [
+      entry.name, entry.activity, entry.rarity, entry.rarityWord, entry.chance,
+      tag ? tag.label : '', entry.cat ? `[${entry.cat}]` : '',
+      (entry.locations || []).join(' ')
+    ].join(' ').toLowerCase();
     return haystack.includes(query);
   });
   const rank = new Map((CK.ATLAS_RARITY_ORDER || []).map((code, index) => [code, index]));
@@ -1841,6 +1890,7 @@ function mapLegendHTML(selected) {
     return `<button class="map-chip" type="button" data-map-remove="${esc(item.key)}" title="${esc(title)}. Нажмите, чтобы убрать.">
       <span class="map-chip-num" style="--res:${item.color}">${item.num}</span>
       <span class="map-chip-name">${esc(item.entry.name)}</span>
+      ${resourceTagHTML(item.entry, 'res-tag-sm')}
       ${mapRarityHTML(item.entry.rarity, 'map-pill-sm')}
       ${mapChanceHTML(item.entry, 'map-pill-sm')}
       <span class="map-chip-x" aria-hidden="true">✕</span>
@@ -1916,6 +1966,7 @@ const MAP_EXPORT_PILL_PAD = 7;
 const MAP_EXPORT_PILL_GAP = 5;
 const MAP_EXPORT_PILL_FONT_RARITY = `700 10px ${MAP_EXPORT_FONT_SANS}`;
 const MAP_EXPORT_PILL_FONT_CHANCE = '700 10px ui-monospace, Consolas, monospace';
+const MAP_EXPORT_PILL_FONT_TAG = `600 9.5px ${MAP_EXPORT_FONT_SANS}`;
 
 function mapExportPillWidth(ctx, text, font) {
   ctx.font = font;
@@ -2193,9 +2244,13 @@ async function mapExportCanvas(selected, route) {
 
     const rarityName = mapRarityText(item.entry.rarity);
     const chanceText = mapChanceText(item.entry);
+    const tagInfo = CK.resourceTagInfo ? CK.resourceTagInfo(item.entry) : null;
+    const tagText = tagInfo ? tagInfo.label : '';
+    const tagW = tagText ? mapExportPillWidth(ctx, tagText, MAP_EXPORT_PILL_FONT_TAG) : 0;
     const rarityW = rarityName ? mapExportPillWidth(ctx, rarityName, MAP_EXPORT_PILL_FONT_RARITY) : 0;
     const chanceW = chanceText ? mapExportPillWidth(ctx, chanceText, MAP_EXPORT_PILL_FONT_CHANCE) : 0;
-    const tagsW = rarityW + (rarityW && chanceW ? MAP_EXPORT_PILL_GAP : 0) + chanceW;
+    const pillGaps = (tagW ? 1 : 0) + (rarityW ? 1 : 0) + (chanceW ? 1 : 0);
+    const tagsW = tagW + rarityW + chanceW + Math.max(0, pillGaps - 1) * MAP_EXPORT_PILL_GAP;
 
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
@@ -2209,6 +2264,15 @@ async function mapExportCanvas(selected, route) {
     ctx.fillText(name, x + 22, cy + 0.5);
 
     let tagX = x + colW - tagsW;
+    if (tagText) {
+      mapExportDrawPill(ctx, tagX, cy, tagW, tagText, {
+        fill: mapExportMix(tagInfo.color, colors.bg, 0.15),
+        stroke: mapExportMix(tagInfo.color, colors.bg, 0.48),
+        text: mapExportMix(tagInfo.color, colors.ink, 0.68),
+        font: MAP_EXPORT_PILL_FONT_TAG
+      });
+      tagX += tagW + (rarityW || chanceW ? MAP_EXPORT_PILL_GAP : 0);
+    }
     if (rarityName) {
       const color = mapRarityColor(item.entry.rarity) || colors.muted;
       mapExportDrawPill(ctx, tagX, cy, rarityW, rarityName, {
@@ -2559,7 +2623,7 @@ function mapLocationRowHTML(entry, selectable) {
     ? `<button class="map-loc-pick${selected ? ' on' : ''}" type="button" data-map-pick="${esc(entry.key)}" title="${selected ? 'Ресурс уже выбран на карте' : 'Показать ресурс на карте'}">${selected ? '✓ На карте' : '＋ На карту'}</button>`
     : '<span class="map-loc-everywhere" title="Ресурс доступен во всех локациях и не отмечается на карте">Везде</span>';
   return `<div class="map-loc-row">
-    <span class="map-loc-name">${esc(entry.name)}</span>${mapRarityHTML(entry.rarity)}${mapChanceHTML(entry)}
+    <span class="map-loc-name">${esc(entry.name)}</span>${resourceTagHTML(entry, 'res-tag-sm')}${mapRarityHTML(entry.rarity)}${mapChanceHTML(entry)}
     ${meta ? `<span class="map-loc-meta">${esc(meta)}</span>` : ''}
     ${actionHTML}
   </div>`;
