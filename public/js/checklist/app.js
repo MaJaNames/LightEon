@@ -1620,7 +1620,7 @@ function mapRouteArrowsHTML(route) {
     const x = (from.x + to.x) / 2;
     const y = (from.y + to.y) / 2;
     const angle = Math.atan2(to.y - from.y, to.x - from.x) * 180 / Math.PI;
-    return `<polygon class="map-route-arrow" points="-7,-5 7,0 -7,5" transform="translate(${x.toFixed(1)},${y.toFixed(1)}) rotate(${angle.toFixed(1)})"/>`;
+    return `<polygon class="map-route-arrow" points="-12,-8 12,0 -12,8" transform="translate(${x.toFixed(1)},${y.toFixed(1)}) rotate(${angle.toFixed(1)})"/>`;
   }).join('')}</g>`;
 }
 
@@ -1667,8 +1667,8 @@ function mapRouteSummaryHTML(selected, route) {
     if (!affected) resourcesHTML += '<div class="map-route-empty">Маршрут пока не затрагивает выбранные ресурсы.</div>';
   }
   const metaText = route.length
-    ? `Перемещений: ${fmt(moves)}${stats.length ? ` · затронуто ресурсов: ${fmt(affected)} из ${fmt(stats.length)}` : ''}`
-    : 'Каждое перемещение — +1 ЗС';
+    ? `Перемещений: ${fmt(moves)}${stats.length ? ` · затронуто ресурсов: ${fmt(affected)} из ${fmt(stats.length)}` : ''} · сохраняется в браузере`
+    : 'Каждое перемещение — +1 ЗС · сохраняется в браузере';
   return `<section class="map-route-summary" data-map-route-summary aria-label="Итоги маршрута">
     <div class="map-route-summary-head">
       <h3>Итоги маршрута</h3>
@@ -1993,8 +1993,8 @@ function mapExportSvg(selected, route) {
         const x = (from.x + to.x) / 2;
         const y = (from.y + to.y) / 2;
         const angle = Math.atan2(to.y - from.y, to.x - from.x) * 180 / Math.PI;
-        return `<polygon points="-7,-5 7,0 -7,5" transform="translate(${x.toFixed(1)},${y.toFixed(1)}) rotate(${angle.toFixed(1)})" ` +
-          `fill="${colors.accent}" stroke="${colors.bg}" stroke-width="1.5" paint-order="stroke"/>`;
+        return `<polygon points="-12,-8 12,0 -12,8" transform="translate(${x.toFixed(1)},${y.toFixed(1)}) rotate(${angle.toFixed(1)})" ` +
+          `fill="${colors.accent}" stroke="${colors.bg}" stroke-width="3" stroke-linejoin="round" paint-order="stroke"/>`;
       }).join('')}</g>`
     : '';
   const routeMarkers = routeList.length
@@ -2450,7 +2450,8 @@ function renderMap(options) {
               <button class="map-clear map-jump-btn" type="button" data-act="mapresources" title="Перейти к выбору ресурсов">＋ Ресурсы</button>
               <button class="map-clear" type="button" data-act="maplocations" title="Показать список всех локаций">☰ Локации</button>
               ${selected.length ? '<button class="map-clear" type="button" data-act="mapclear">Снять выбор</button>' : ''}
-              <button class="map-clear" type="button" data-act="mapexport" title="Скачать карту с выбранными ресурсами в WebP или PNG">⬇ Картинка</button>
+              <button class="map-clear" type="button" data-act="mapsave" title="Сохранить выбранные ресурсы и маршрут локально в этом браузере">💾 Сохранить локально</button>
+              <button class="map-clear" type="button" data-act="mapexport" title="Скачать карту с выбранными ресурсами и маршрутом в WebP или PNG на устройство">⬇ Картинка</button>
               <button class="map-clear" type="button" data-act="mapcopy" title="Скопировать карту с выбранными ресурсами в буфер обмена">Копировать</button>
               <button class="map-clear map-full-btn" type="button" data-act="mapfullscreen" aria-pressed="${fullscreen ? 'true' : 'false'}" title="${fullscreen ? 'Выйти из полноэкранного режима' : 'Развернуть карту на весь экран'}">${fullscreen ? '✕ Выйти из фулскрина' : '⛶ Фулскрин'}</button>
             </div>
@@ -3687,6 +3688,11 @@ detail.addEventListener('click', (event) => {
     state.mapSelected = [];
     saveState();
     renderMap({ preserveScroll: true });
+    return;
+  }
+  if (action === 'mapsave') {
+    if (saveState()) toast('Карта сохранена локально в этом браузере');
+    else toast('Не удалось сохранить карту в браузере');
     return;
   }
   if (action === 'mapexport') {

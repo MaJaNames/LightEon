@@ -775,7 +775,10 @@ button.catalog-item:focus-visible {
 .map-route-seg {
   stroke: var(--accent); stroke-width: 6; stroke-linecap: round; stroke-opacity: .84;
 }
-.map-route-arrow { fill: var(--accent); stroke: var(--panel); stroke-width: 1.5; paint-order: stroke; }
+.map-route-arrow {
+  fill: var(--accent); stroke: var(--panel); stroke-width: 3; stroke-linejoin: round;
+  paint-order: stroke; filter: drop-shadow(0 1px 2px rgba(0, 0, 0, .28));
+}
 .map-route-marker circle { fill: var(--accent); stroke: var(--panel); stroke-width: 2; }
 .map-route-marker text { fill: #fff; font: 700 10px/1 ui-sans-serif, system-ui, sans-serif; text-anchor: middle; dominant-baseline: central; }
 .map-page.route-mode .map-hex { cursor: crosshair; }

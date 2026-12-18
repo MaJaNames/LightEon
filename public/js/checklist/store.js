@@ -252,6 +252,7 @@ function saveState() {
       mapRoute: state.mapRoute || [],
       mapRouteMode: !!state.mapRouteMode
     }));
+    return true;
   } catch (err) {
     console.warn('Не удалось сохранить чек-лист', err);
     if (!storageFailed) {
@@ -262,6 +263,7 @@ function saveState() {
         note.textContent = 'Не удалось сохранить в браузере — сделайте экспорт';
       }
     }
+    return false;
   }
 }
 
