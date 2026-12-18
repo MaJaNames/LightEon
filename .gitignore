@@ -2,6 +2,8 @@
 /docs/
 /tools/
 /*.pdf
+/Agents.md
+/AGENTS.md
 
 # Временные и служебные файлы
 __pycache__/
