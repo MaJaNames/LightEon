@@ -7,8 +7,10 @@
 <meta name="theme-color" content="#f4f1ea">
 <title>Эон Света — справочник игрока</title>
 <link rel="stylesheet" href="css/theme.css">
-<link rel="stylesheet" href="css/site.css">
+<link rel="stylesheet" href="css/site.css?v=2">
+<link rel="stylesheet" href="css/header.css?v=1">
 <script src="js/core/theme.js"></script>
+<script src="js/core/header.js?v=1"></script>
 </head>
 <body>
 <div class="app">
@@ -28,20 +30,14 @@
     <a class="nav-cta" href="checklist.html"><span aria-hidden="true">☑</span> Чек-лист рецептов</a>
     <nav id="nav" class="nav"></nav>
     <div class="sidebar-foot">
-      <button id="theme" class="ghost-btn" type="button">Тёмная тема</button>
       <a class="ghost-btn" href="files/methodology.pdf" target="_blank" rel="noopener">Открыть PDF</a>
     </div>
   </aside>
 
   <main class="main">
-    <header class="topbar">
-      <button id="menu" class="icon-btn" type="button" aria-label="Меню">☰</button>
-      <div id="crumbs" class="crumbs"></div>
-      <div class="top-actions">
-        <button id="print" class="icon-btn" type="button" title="Печать">⎙</button>
-      </div>
-    </header>
+    <eon-header active="index" menu-id="menu" menu-label="Меню" theme-id="theme" print-id="print"></eon-header>
 
+    <div id="crumbs" class="page-crumbs"></div>
     <article id="content" class="content" tabindex="-1"></article>
 
     <footer class="pager">
@@ -65,6 +61,6 @@
 <script src="js/core/util.js"></script>
 <script src="data/site-data.js"></script>
 <script src="js/site/search.js"></script>
-<script src="js/site/app.js"></script>
+<script src="js/site/app.js?v=2"></script>
 </body>
 </html>

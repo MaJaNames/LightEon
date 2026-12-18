@@ -132,6 +132,14 @@ kbd {
   padding: 38px 30px 60px;
   outline: none;
 }
+.page-crumbs {
+  width: min(var(--content-width), 100%);
+  margin: 0 auto;
+  padding: 16px 30px 0;
+  font: 12.5px ui-sans-serif, system-ui, sans-serif;
+  color: var(--muted);
+}
+.page-crumbs b { color: var(--accent-ink); font-weight: 600; }
 .doc-head { margin-bottom: 26px; }
 .doc-kicker {
   font: 700 11px ui-sans-serif, system-ui, sans-serif;
@@ -245,6 +253,7 @@ mark { background: #f5d68f; color: #3a2c10; border-radius: 2px; padding: 0 1px; 
   .main { margin-left: 0; }
   #menu { display: inline-block; }
   .content { padding: 26px 18px 50px; }
+  .page-crumbs { padding: 12px 18px 0; }
   .topbar { padding: 8px 14px; }
   h1 { font-size: 27px; }
   h2 { font-size: 20px; }
@@ -255,7 +264,7 @@ mark { background: #f5d68f; color: #3a2c10; border-radius: 2px; padding: 0 1px; 
 
 /* Print */
 @media print {
-  .sidebar, .topbar, .pager, .search-panel { display: none !important; }
+  .sidebar, .topbar, .page-crumbs, .pager, .search-panel { display: none !important; }
   .main { margin: 0; }
   .content { width: 100%; padding: 0; }
   .table-wrap { overflow: visible; box-shadow: none; }

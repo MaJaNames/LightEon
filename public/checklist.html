@@ -6,9 +6,11 @@
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="#f4f1ea">
 <title>Чек-лист рецептов — Эон Света</title>
-<link rel="stylesheet" href="css/theme.css?v=18">
-<link rel="stylesheet" href="css/checklist.css?v=18">
-<script src="js/core/theme.js?v=18"></script>
+<link rel="stylesheet" href="css/theme.css?v=19">
+<link rel="stylesheet" href="css/checklist.css?v=19">
+<link rel="stylesheet" href="css/header.css?v=1">
+<script src="js/core/theme.js?v=19"></script>
+<script src="js/core/header.js?v=1"></script>
 </head>
 <body>
 <div class="app">
@@ -61,11 +63,7 @@
   <div class="scrim" id="scrim"></div>
 
   <main class="main">
-    <header class="topbar">
-      <button class="icon-btn" id="menuBtn" type="button" aria-label="Открыть список рецептов">☰</button>
-      <div class="crumbs"><a href="index.html">Справочник</a><span class="sep">/</span><b>Чек-лист рецептов</b></div>
-      <button class="icon-btn" id="themeBtn" type="button" title="Тёмная тема" aria-label="Переключить тему">☾</button>
-    </header>
+    <eon-header active="checklist" menu-id="menuBtn" menu-label="Открыть список рецептов" theme-id="themeBtn"></eon-header>
     <div class="view-bar">
       <div class="view-switch" role="tablist" aria-label="Разделы чек-листа">
         <button class="view-tab" type="button" role="tab" data-view="recipes" aria-selected="true">Рецепты</button>
@@ -83,15 +81,15 @@
 <input type="file" id="importFile" accept=".json,application/json" hidden>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-<script src="js/core/util.js?v=18"></script>
-<script src="data/site-data.js?v=18"></script>
-<script src="js/checklist/config.js?v=18"></script>
-<script src="js/checklist/utils.js?v=18"></script>
-<script src="js/checklist/atlas.js?v=18"></script>
-<script src="js/checklist/map.js?v=18"></script>
-<script src="js/checklist/parser.js?v=18"></script>
-<script src="js/checklist/store.js?v=18"></script>
-<script src="js/checklist/catalog.js?v=18"></script>
-<script src="js/checklist/app.js?v=18"></script>
+<script src="js/core/util.js?v=19"></script>
+<script src="data/site-data.js?v=19"></script>
+<script src="js/checklist/config.js?v=19"></script>
+<script src="js/checklist/utils.js?v=19"></script>
+<script src="js/checklist/atlas.js?v=19"></script>
+<script src="js/checklist/map.js?v=19"></script>
+<script src="js/checklist/parser.js?v=19"></script>
+<script src="js/checklist/store.js?v=19"></script>
+<script src="js/checklist/catalog.js?v=19"></script>
+<script src="js/checklist/app.js?v=19"></script>
 </body>
 </html>

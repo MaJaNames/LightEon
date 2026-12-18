@@ -8,15 +8,13 @@
 <title>Редактор каталога рецептов — Эон Света</title>
 <link rel="stylesheet" href="css/theme.css?v=1">
 <link rel="stylesheet" href="css/editor.css?v=2">
+<link rel="stylesheet" href="css/header.css?v=1">
 <script src="js/core/theme.js?v=1"></script>
+<script src="js/core/header.js?v=1"></script>
 </head>
 <body>
 <div class="editor-shell">
-  <header class="topbar">
-    <a class="back-link" href="checklist.html">← Чек-лист</a>
-    <div class="crumbs"><a href="index.html">Справочник</a><span class="sep">/</span><b>Редактор каталога</b></div>
-    <button class="icon-btn" id="themeBtn" type="button" title="Тёмная тема" aria-label="Переключить тему">☾</button>
-  </header>
+  <eon-header active="editor" theme-id="themeBtn" brand></eon-header>
 
   <main class="editor-main">
     <section class="hero">

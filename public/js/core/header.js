@@ -1,0 +1,64 @@
+/* Единая шапка сайта: навигация по разделам и общие действия. */
+(function (global) {
+  'use strict';
+
+  const LINKS = [
+    { id: 'index', href: 'index.html', label: 'Справочник' },
+    { id: 'checklist', href: 'checklist.html', label: 'Чек-лист' },
+    { id: 'showoff', href: 'showoff.html', label: 'Showoff' },
+    { id: 'editor', href: 'editor.html', label: 'Редактор' }
+  ];
+
+  function menuButton(id, label) {
+    if (!id) return '';
+    const aria = label || 'Открыть меню';
+    return `<button class="icon-btn site-menu" id="${id}" type="button" aria-label="${aria}">☰</button>`;
+  }
+
+  function actions(themeId, printId) {
+    const print = printId
+      ? `<button class="icon-btn" id="${printId}" type="button" title="Печать" aria-label="Печать">⎙</button>`
+      : '';
+    return `<div class="site-actions">
+      ${print}
+      <button class="icon-btn" id="${themeId}" type="button" title="Тёмная тема" aria-label="Переключить тему">☾</button>
+    </div>`;
+  }
+
+  class EonHeader extends HTMLElement {
+    connectedCallback() {
+      if (this.dataset.ready === '1') return;
+      this.dataset.ready = '1';
+
+      const active = this.getAttribute('active') || '';
+      const menuId = this.getAttribute('menu-id') || '';
+      const menuLabel = this.getAttribute('menu-label') || '';
+      const themeId = this.getAttribute('theme-id') || 'themeBtn';
+      const printId = this.getAttribute('print-id') || '';
+      const brand = this.hasAttribute('brand');
+
+      const nav = LINKS.map((link) => {
+        const current = link.id === active;
+        return `<a class="site-nav-link${current ? ' is-active' : ''}" href="${link.href}"` +
+          `${current ? ' aria-current="page"' : ''}>${link.label}</a>`;
+      }).join('');
+
+      const brandHtml = brand
+        ? `<a class="site-brand" href="index.html" aria-label="Эон Света — на главную">` +
+          `<span class="site-brand-mark" aria-hidden="true">✦</span>` +
+          `<span class="site-brand-text">Эон Света</span></a>`
+        : '';
+
+      this.innerHTML = `<header class="topbar site-topbar">
+        ${menuButton(menuId, menuLabel)}
+        ${brandHtml}
+        <nav class="site-nav" aria-label="Разделы сайта">${nav}</nav>
+        ${actions(themeId, printId)}
+      </header>`;
+    }
+  }
+
+  if (!global.customElements.get('eon-header')) {
+    global.customElements.define('eon-header', EonHeader);
+  }
+})(window);

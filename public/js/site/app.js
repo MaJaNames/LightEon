@@ -256,7 +256,7 @@ function moveSelection(delta) {
 
 /* Init */
 function init() {
-  EonTheme.bindToggle($('#theme'), { label: true });
+  EonTheme.bindToggle($('#theme'));
 
   buildNav();
   routeFromHash();

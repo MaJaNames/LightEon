@@ -1674,6 +1674,311 @@ function mapLegendHTML(selected) {
   }).join('')}</div>`;
 }
 
+const MAP_EXPORT_FONT_SANS = "ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, Arial, sans-serif";
+const MAP_EXPORT_FONT_SERIF = "Georgia, 'Times New Roman', serif";
+
+function mapExportCssVar(name, fallback) {
+  const value = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+  return value || fallback;
+}
+
+function mapExportColors() {
+  return {
+    bg: mapExportCssVar('--bg', '#f4f1ea'),
+    panel: mapExportCssVar('--panel', '#ffffff'),
+    elev: mapExportCssVar('--bg-elev', '#fbf9f4'),
+    ink: mapExportCssVar('--ink', '#22201c'),
+    muted: mapExportCssVar('--muted', '#6d675d'),
+    line: mapExportCssVar('--line', '#e2dccf'),
+    accent: mapExportCssVar('--accent', '#8a5a2b'),
+    accentInk: mapExportCssVar('--accent-ink', '#6b431f')
+  };
+}
+
+function mapExportLabelLines(name) {
+  const text = String(name || '').trim();
+  const match = text.match(/^(.*?)\s*\(([^)]*)\)\s*$/);
+  if (match) return [match[1].trim(), `(${match[2].trim()})`];
+  return [text, ''];
+}
+
+function mapExportBadgesHTML(hits, colors) {
+  if (!hits.length) return '';
+  const shown = hits.length > MAP_BADGE_LIMIT
+    ? hits.slice(0, MAP_BADGE_LIMIT - 1).concat([{ plus: hits.length - (MAP_BADGE_LIMIT - 1) }])
+    : hits;
+  const cols = Math.min(3, shown.length);
+  const rows = Math.ceil(shown.length / cols);
+  const font = 'ui-monospace, Consolas, monospace';
+  return `<g>${shown.map((item, index) => {
+    const col = index % cols;
+    const row = Math.floor(index / cols);
+    const x = (col - (cols - 1) / 2) * 21;
+    const y = (row - (rows - 1) / 2) * 21;
+    if (item.plus) {
+      return `<g><circle cx="${x}" cy="${y}" r="10" fill="${colors.ink}" stroke="${colors.panel}" stroke-width="1.5"/>` +
+        `<text x="${x}" y="${y + 3.4}" fill="${colors.bg}" font-family="${font}" font-size="9" font-weight="700" text-anchor="middle">+${item.plus}</text></g>`;
+    }
+    return `<g><circle cx="${x}" cy="${y}" r="10" fill="${item.color}" stroke="#ffffff" stroke-opacity=".88" stroke-width="1.5"/>` +
+      `<text x="${x}" y="${y + 3.6}" fill="#ffffff" font-family="${font}" font-size="10" font-weight="700" text-anchor="middle">${item.num}</text></g>`;
+  }).join('')}</g>`;
+}
+
+// Автономный SVG карты (без внешних CSS) для растрирования в canvas.
+function mapExportSvg(selected) {
+  const geo = CK.MAP_GEOMETRY;
+  const colors = mapExportColors();
+  const [vbX, vbY, vbW, vbH] = geo.viewBox.split(/\s+/).map(Number);
+  const matches = mapMatchesByHex(selected);
+  const defs = [];
+
+  const lines = CK.MAP_LINKS.map((link) => {
+    const from = geo.positions[link.from];
+    const to = geo.positions[link.to];
+    return `<line x1="${from.x.toFixed(1)}" y1="${from.y.toFixed(1)}" x2="${to.x.toFixed(1)}" y2="${to.y.toFixed(1)}" ` +
+      `stroke="${colors.accent}" stroke-opacity=".45" stroke-width="3.5" stroke-linecap="round"/>`;
+  }).join('');
+
+  const hexes = CK.MAP_LOCATIONS.map((hex) => {
+    const pos = geo.positions[hex.id];
+    const hits = matches.get(hex.id) || [];
+    let fill = '';
+    if (hits.length === 1) {
+      fill = `<polygon points="${CK.MAP_HEX_POINTS}" fill="${hits[0].color}" fill-opacity=".58"/>`;
+    } else if (hits.length > 1) {
+      const gradientId = `map-export-grad-${hex.id}`;
+      const stops = hits.map((item, index) => {
+        const start = (index / hits.length) * 100;
+        const end = ((index + 1) / hits.length) * 100;
+        return `<stop offset="${start.toFixed(2)}%" stop-color="${item.color}"/>` +
+          `<stop offset="${end.toFixed(2)}%" stop-color="${item.color}"/>`;
+      }).join('');
+      defs.push(`<linearGradient id="${gradientId}" x1="0" y1="0" x2="1" y2="1">${stops}</linearGradient>`);
+      fill = `<polygon points="${CK.MAP_HEX_POINTS}" fill="url(#${gradientId})" fill-opacity=".58"/>`;
+    }
+
+    const opacity = !hits.length && selected.length ? ' opacity="0.38"' : '';
+    const edge = hits.length
+      ? `stroke="${colors.accent}" stroke-opacity=".55"`
+      : `stroke="${colors.muted}" stroke-opacity=".45"`;
+    const lines2 = mapExportLabelLines(hex.name);
+    const labelFont = `font-family="${MAP_EXPORT_FONT_SERIF}" text-anchor="middle" stroke="${colors.bg}" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke"`;
+    const label = lines2[1]
+      ? `<text x="0" y="56" fill="${colors.ink}" font-size="11.5" ${labelFont}>${esc(lines2[0])}</text>` +
+        `<text x="0" y="69" fill="${colors.muted}" font-size="9.5" ${labelFont}>${esc(lines2[1])}</text>`
+      : `<text x="0" y="58" fill="${colors.ink}" font-size="11.5" ${labelFont}>${esc(lines2[0])}</text>`;
+
+    return `<g transform="translate(${pos.x.toFixed(1)},${pos.y.toFixed(1)})"${opacity}>` +
+      `<polygon points="${CK.MAP_HEX_POINTS}" fill="${colors.elev}"/>` +
+      fill +
+      `<polygon points="${CK.MAP_HEX_POINTS}" fill="none" ${edge} stroke-width="4"/>` +
+      mapExportBadgesHTML(hits, colors) +
+      label +
+      `</g>`;
+  }).join('');
+
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${Math.ceil(vbW)}" height="${Math.ceil(vbH)}" ` +
+    `viewBox="${geo.viewBox}"><defs>${defs.join('')}</defs>` +
+    `<rect x="${vbX}" y="${vbY}" width="${vbW}" height="${vbH}" fill="${colors.bg}"/>` +
+    `${lines}${hexes}</svg>`;
+}
+
+function mapExportLayout(selected) {
+  const geo = CK.MAP_GEOMETRY;
+  const width = Math.ceil(geo.width);
+  const height = Math.ceil(geo.height);
+  const padX = 26;
+  const headerH = 66;
+  const count = selected.length;
+  const cols = count === 0 ? 1 : (count <= 8 ? 1 : (count <= 24 ? 2 : 3));
+  const rows = count ? Math.ceil(count / cols) : 0;
+  const rowH = 26;
+  const legendTop = headerH + height + 16;
+  const legendTitleH = count ? 26 : 0;
+  const legendH = count ? legendTitleH + rows * rowH + 8 : 32;
+  return {
+    width, height, headerH, legendTop, legendTitleH, rowH,
+    cols, rows, padX, totalHeight: legendTop + legendH + 10
+  };
+}
+
+function mapExportFitText(ctx, text, maxWidth) {
+  const value = String(text || '');
+  if (ctx.measureText(value).width <= maxWidth) return value;
+  let cut = value;
+  while (cut.length > 1 && ctx.measureText(`${cut}…`).width > maxWidth) {
+    cut = cut.slice(0, -1);
+  }
+  return `${cut}…`;
+}
+
+function mapExportSvgImage(svg) {
+  return new Promise((resolve, reject) => {
+    const blob = new Blob([svg], { type: 'image/svg+xml;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const img = new Image();
+    img.onload = () => {
+      URL.revokeObjectURL(url);
+      resolve(img);
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(url);
+      reject(new Error('svg image'));
+    };
+    img.src = url;
+  });
+}
+
+function canvasToBlob(canvas, type) {
+  return new Promise((resolve) => canvas.toBlob(resolve, type));
+}
+
+async function mapExportImageBlob(canvas, preferWebp) {
+  if (preferWebp) {
+    const webp = await canvasToBlob(canvas, 'image/webp');
+    if (webp) return webp;
+  }
+  return canvasToBlob(canvas, 'image/png');
+}
+
+async function mapExportCanvas(selected) {
+  const layout = mapExportLayout(selected);
+  const colors = mapExportColors();
+  const scale = 2;
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.ceil(layout.width * scale);
+  canvas.height = Math.ceil(layout.totalHeight * scale);
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('canvas 2d');
+  ctx.scale(scale, scale);
+  ctx.fillStyle = colors.bg;
+  ctx.fillRect(0, 0, layout.width, layout.totalHeight);
+
+  const img = await mapExportSvgImage(mapExportSvg(selected));
+  ctx.drawImage(img, 0, layout.headerH, layout.width, layout.height);
+
+  const now = new Date();
+  const date = `${String(now.getDate()).padStart(2, '0')}.${String(now.getMonth() + 1).padStart(2, '0')}.${now.getFullYear()}`;
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'alphabetic';
+  ctx.fillStyle = colors.ink;
+  ctx.font = `700 21px ${MAP_EXPORT_FONT_SERIF}`;
+  ctx.fillText('Карта мира · Эон Света', layout.padX, 31);
+  ctx.fillStyle = colors.muted;
+  ctx.font = `12px ${MAP_EXPORT_FONT_SANS}`;
+  const subtitle = selected.length
+    ? `Выбранные ресурсы: ${selected.length} · ${date}`
+    : `Ресурсы не выбраны · ${date}`;
+  ctx.fillText(subtitle, layout.padX, 50);
+
+  const dividerY = layout.headerH + layout.height + 8;
+  ctx.strokeStyle = colors.line;
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(layout.padX, dividerY);
+  ctx.lineTo(layout.width - layout.padX, dividerY);
+  ctx.stroke();
+
+  if (!selected.length) {
+    ctx.fillStyle = colors.muted;
+    ctx.font = `12px ${MAP_EXPORT_FONT_SANS}`;
+    ctx.fillText('Отметьте ресурсы на карте — они появятся здесь с номерами и цветами.', layout.padX, layout.legendTop + 19);
+    return canvas;
+  }
+
+  ctx.fillStyle = colors.ink;
+  ctx.font = `600 13px ${MAP_EXPORT_FONT_SANS}`;
+  ctx.fillText('Ресурсы на карте', layout.padX, layout.legendTop + 18);
+
+  const gap = 16;
+  const colW = (layout.width - layout.padX * 2 - gap * (layout.cols - 1)) / layout.cols;
+  const startY = layout.legendTop + layout.legendTitleH;
+
+  selected.forEach((item, index) => {
+    const col = Math.floor(index / layout.rows);
+    const row = index % layout.rows;
+    const x = layout.padX + col * (colW + gap);
+    const cy = startY + row * layout.rowH + 12;
+
+    ctx.beginPath();
+    ctx.arc(x + 9, cy, 8.5, 0, Math.PI * 2);
+    ctx.fillStyle = item.color;
+    ctx.fill();
+    ctx.fillStyle = '#ffffff';
+    ctx.font = '700 9px ui-monospace, Consolas, monospace';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(String(item.num), x + 9, cy + 0.5);
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'alphabetic';
+
+    const rarity = `[${item.entry.rarity || ''}]`;
+    ctx.font = `600 12px ${MAP_EXPORT_FONT_SANS}`;
+    const rarityW = 32;
+    const name = mapExportFitText(ctx, item.entry.name, Math.max(40, colW - 22 - rarityW));
+    ctx.fillStyle = colors.ink;
+    ctx.fillText(name, x + 22, cy + 4);
+    const nameW = ctx.measureText(name).width;
+    ctx.font = '600 10px ui-monospace, Consolas, monospace';
+    ctx.fillStyle = colors.muted;
+    ctx.fillText(rarity, x + 22 + nameW + 5, cy + 4);
+  });
+
+  return canvas;
+}
+
+let mapExportBusy = false;
+
+async function withMapExport(task) {
+  if (mapExportBusy) return;
+  mapExportBusy = true;
+  try {
+    await task();
+  } catch (err) {
+    console.warn('Карта: не удалось собрать изображение', err);
+    toast('Не удалось собрать изображение карты');
+  } finally {
+    mapExportBusy = false;
+  }
+}
+
+function mapExportFileStamp(date) {
+  const pad2 = (value) => String(value).padStart(2, '0');
+  return `${date.getFullYear()}-${pad2(date.getMonth() + 1)}-${pad2(date.getDate())}-${pad2(date.getHours())}-${pad2(date.getMinutes())}-${pad2(date.getSeconds())}`;
+}
+
+function downloadMapImage() {
+  return withMapExport(async () => {
+    const canvas = await mapExportCanvas(mapSelectedItems());
+    const blob = await mapExportImageBlob(canvas, true);
+    if (!blob) throw new Error('no blob');
+    const ext = blob.type === 'image/webp' ? 'webp' : 'png';
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `eon-map-${mapExportFileStamp(new Date())}.${ext}`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1500);
+    toast(ext === 'webp' ? 'Карта сохранена в WebP' : 'Карта сохранена в PNG');
+  });
+}
+
+function copyMapImage() {
+  if (!navigator.clipboard || !window.ClipboardItem) {
+    toast('Буфер обмена недоступен — скачайте картинку');
+    return;
+  }
+  return withMapExport(async () => {
+    const canvas = await mapExportCanvas(mapSelectedItems());
+    const png = await canvasToBlob(canvas, 'image/png');
+    if (!png) throw new Error('no blob');
+    await navigator.clipboard.write([new ClipboardItem({ 'image/png': png })]);
+    toast('Карта скопирована в буфер');
+  });
+}
+
 function mapIsFullscreen() {
   return document.fullscreenElement === detail;
 }
@@ -1840,6 +2145,8 @@ function renderMap(options) {
               <button class="map-clear map-jump-btn" type="button" data-act="mapresources" title="Перейти к выбору ресурсов">＋ Ресурсы</button>
               <button class="map-clear" type="button" data-act="maplocations" title="Показать список всех локаций">☰ Локации</button>
               ${selected.length ? '<button class="map-clear" type="button" data-act="mapclear">Снять выбор</button>' : ''}
+              <button class="map-clear" type="button" data-act="mapexport" title="Скачать карту с выбранными ресурсами в WebP или PNG">⬇ Картинка</button>
+              <button class="map-clear" type="button" data-act="mapcopy" title="Скопировать карту с выбранными ресурсами в буфер обмена">Копировать</button>
               <button class="map-clear map-full-btn" type="button" data-act="mapfullscreen" aria-pressed="${fullscreen ? 'true' : 'false'}" title="${fullscreen ? 'Выйти из полноэкранного режима' : 'Развернуть карту на весь экран'}">${fullscreen ? '✕ Выйти из фулскрина' : '⛶ Фулскрин'}</button>
             </div>
           </div>
@@ -3065,6 +3372,14 @@ detail.addEventListener('click', (event) => {
     state.mapSelected = [];
     saveState();
     renderMap({ preserveScroll: true });
+    return;
+  }
+  if (action === 'mapexport') {
+    downloadMapImage();
+    return;
+  }
+  if (action === 'mapcopy') {
+    copyMapImage();
     return;
   }
   if (action === 'maplocations') {
