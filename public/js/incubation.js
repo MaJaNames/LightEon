@@ -117,6 +117,7 @@
     let hasInvalid = false;
     let hasLimitIssue = false;
     let hasAny = false;
+    let hasTargetAny = false;
 
     rowsEl.querySelectorAll('.mat-row').forEach((row) => {
       const rarity = RARITIES[rarityIndex(row.dataset.rarity)];
@@ -129,7 +130,10 @@
       essInput.classList.toggle('is-invalid', !ess.valid);
       coresInput.classList.toggle('is-invalid', !cores.valid);
       if (!ess.valid || !cores.valid) hasInvalid = true;
-      if (ess.value > 0 || cores.value > 0) hasAny = true;
+      if (ess.value > 0 || cores.value > 0) {
+        hasAny = true;
+        if (factor === 1) hasTargetAny = true;
+      }
 
       const essIp = ess.value / 100 * rarity.ess * factor;
       const coreIp = cores.value / 10 * rarity.core * factor;
@@ -140,16 +144,20 @@
       resultEl.innerHTML = `Эссенции: <b>${formatNumber(essIp)}</b> ИП · Ядра: <b>${formatNumber(coreIp)}</b> ИП · Всего: <b>${formatNumber(rowIp)}</b> ИП`;
 
       const warnings = [];
-      if (outsideLimit(ess.value, LIMITS.ess)) {
-        warnings.push(`эссенции: ${formatNumber(ess.value)} (нужно ${LIMITS.ess.min}–${LIMITS.ess.max})`);
-      }
-      if (outsideLimit(cores.value, LIMITS.cores)) {
-        warnings.push(`ядра: ${formatNumber(cores.value)} (нужно ${LIMITS.cores.min}–${LIMITS.cores.max})`);
+      // Лимиты действуют только на материалы целевой редкости:
+      // у ресурсов на ступень ниже минимума и максимума нет.
+      if (factor === 1) {
+        if (outsideLimit(ess.value, LIMITS.ess)) {
+          warnings.push(`эссенции: ${formatNumber(ess.value)} (нужно ${LIMITS.ess.min}–${LIMITS.ess.max})`);
+        }
+        if (outsideLimit(cores.value, LIMITS.cores)) {
+          warnings.push(`ядра: ${formatNumber(cores.value)} (нужно ${LIMITS.cores.min}–${LIMITS.cores.max})`);
+        }
       }
       if (warnings.length) hasLimitIssue = true;
       row.querySelector('[data-limit]').textContent = warnings.length
         ? `Вне лимита для этого типа — ${warnings.join('; ')}`
-        : '';
+        : (factor !== 1 && (ess.value > 0 || cores.value > 0) ? 'Без минимума и максимума' : '');
     });
 
     const roundedTotal = Math.round(exactTotal + Number.EPSILON);
@@ -163,7 +171,7 @@
     }
 
     renderChance(roundedTotal);
-    renderLimits(hasInvalid, hasLimitIssue, hasAny);
+    renderLimits(hasInvalid, hasLimitIssue, hasAny, hasTargetAny);
   }
 
   function renderChance(ip) {
@@ -193,17 +201,19 @@
     chanceDetailEl.textContent = detail;
   }
 
-  function renderLimits(hasInvalid, hasLimitIssue, hasAny) {
+  function renderLimits(hasInvalid, hasLimitIssue, hasAny, hasTargetAny) {
     let status = '';
     if (hasInvalid) {
       status = '<span class="limit-warn">Проверьте введённые значения: нужны неотрицательные числа.</span>';
     } else if (hasLimitIssue) {
-      status = '<span class="limit-warn">Есть значения вне лимитов для своего типа материала.</span>';
-    } else if (hasAny) {
+      status = '<span class="limit-warn">Есть значения вне лимитов для целевой редкости.</span>';
+    } else if (hasTargetAny) {
       status = '<span class="limit-ok">В пределах лимитов.</span>';
+    } else if (hasAny) {
+      status = '<span class="limit-ok">Для ресурсов на ступень ниже лимитов нет.</span>';
     }
     limitsEl.innerHTML =
-      `<span class="limit-item">На каждый тип материала: эссенции <b>${LIMITS.ess.min}–${LIMITS.ess.max}</b>, ядра <b>${LIMITS.cores.min}–${LIMITS.cores.max}</b> (разные редкости считаются отдельно)</span>` +
+      `<span class="limit-item">Для целевой редкости: эссенции <b>${LIMITS.ess.min}–${LIMITS.ess.max}</b>, ядра <b>${LIMITS.cores.min}–${LIMITS.cores.max}</b>. Ресурсы на ступень ниже — без минимума и максимума</span>` +
       status;
   }
 
