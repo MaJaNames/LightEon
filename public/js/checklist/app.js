@@ -325,7 +325,7 @@ function renderDetail() {
 
 function emptyHTML() {
   return `<div class="empty">
-    <div class="empty-art" aria-hidden="true">☑</div>
+    <div class="empty-art" aria-hidden="true">✦</div>
     <h1>Рецепты под рукой</h1>
     <p>Вставьте рецепты из игры — приложение разберёт состав, а вы будете отмечать, сколько ресурсов уже собрано.</p>
     <div class="empty-actions">
