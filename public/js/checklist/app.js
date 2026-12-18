@@ -983,7 +983,9 @@ function renderInventory() {
   const activeId = activeInside && active.id ? active.id : '';
   const focusKey = activeInside && active.dataset ? (active.dataset.invFocus || '') : '';
   const keepFocus = activeId === 'invSearch';
-  const caret = keepFocus ? active.selectionStart : null;
+  const keepCaret = keepFocus || activeId === 'chestText';
+  const caret = keepCaret ? active.selectionStart : null;
+  const chestScroll = activeId === 'chestText' ? active.scrollTop : 0;
   const prevPanelList = detail.querySelector('.inv-multi-list');
   const panelScroll = prevPanelList ? prevPanelList.scrollTop : 0;
 
@@ -1058,6 +1060,19 @@ function renderInventory() {
         <span class="spacer"></span>
         <button class="btn ghost small" type="button" data-act="invclear">Обнулить запас</button>
       </div>
+      <div class="chest-box">
+        <div class="chest-head">
+          <span class="chest-title">Содержимое сундука</span>
+          <span class="chest-hint">Вставьте список как в Showoff — количества попадут в инвентарь и будут меняться вместе с ним.</span>
+        </div>
+        <textarea id="chestText" class="chest-text" spellcheck="false" placeholder="Все сундуки&#10;1. Сундук No2 · [Ore] Золото шутов [Д] x594&#10;2. Сундук No2 · [Ore] Титанит [Д] x240">${esc(state.chestText || '')}</textarea>
+        <div class="chest-foot">
+          <span class="chest-status" id="chestStatus">${esc(CK.chestStatusText ? CK.chestStatusText() : '')}</span>
+          <span class="spacer"></span>
+          <button class="btn primary small" type="button" data-act="chestapply">Загрузить в инвентарь</button>
+          <button class="btn ghost small" type="button" data-act="chestclear">Очистить текст</button>
+        </div>
+      </div>
     </div>`;
 
   let body;
@@ -1107,9 +1122,10 @@ function renderInventory() {
     const target = document.getElementById(activeId);
     if (target && detail.contains(target)) {
       try { target.focus({ preventScroll: true }); } catch (err) { target.focus(); }
-      if (keepFocus && caret != null) {
+      if (keepCaret && caret != null) {
         try { target.setSelectionRange(caret, caret); } catch (err) { /* ignore */ }
       }
+      if (activeId === 'chestText') target.scrollTop = chestScroll;
     }
   }
   if (invLocOpen) {
@@ -3163,7 +3179,8 @@ function exportData() {
     version: 1,
     exportedAt: new Date().toISOString(),
     recipes: state.recipes,
-    inventory: state.inventory
+    inventory: state.inventory,
+    chestText: state.chestText || ''
   };
   const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
   const url = URL.createObjectURL(blob);
@@ -3216,7 +3233,9 @@ $('#importFile').addEventListener('change', (event) => {
         } else {
           state.inventory = {};
         }
+        state.chestText = typeof data.chestText === 'string' ? data.chestText : '';
         syncAllFromInventory();
+        if (CK.syncChestTextWithInventory) CK.syncChestTextWithInventory();
         const first = incoming.length ? incoming[0] : null;
         if (first) state.selectedId = first.id;
         state.view = 'recipes';
@@ -3240,6 +3259,9 @@ $('#importFile').addEventListener('change', (event) => {
           }
         });
       }
+      if (typeof data.chestText === 'string' && data.chestText.trim() && !String(state.chestText || '').trim()) {
+        state.chestText = data.chestText;
+      }
 
       let added = 0, updated = 0, first = null;
       incoming.forEach((parsed) => {
@@ -3249,6 +3271,7 @@ $('#importFile').addEventListener('change', (event) => {
         if (!first) first = result.recipe;
       });
       syncAllFromInventory();
+      if (CK.syncChestTextWithInventory) CK.syncChestTextWithInventory();
 
       if (!added && !updated) {
         toast('В файле не нашлось рецептов');
@@ -3707,11 +3730,38 @@ detail.addEventListener('click', (event) => {
   if (action === 'invclear') {
     if (!window.confirm('Обнулить весь запас в инвентаре?')) return;
     state.inventory = {};
+    if (CK.syncChestTextWithInventory) CK.syncChestTextWithInventory();
     syncAllFromInventory();
     saveState();
     renderList();
     renderInventory();
     toast('Запас очищен');
+    return;
+  }
+  if (action === 'chestapply') {
+    const area = $('#chestText', detail);
+    const text = area ? area.value : (state.chestText || '');
+    state.chestText = text;
+    const result = CK.applyChestTextToInventory(text);
+    saveState();
+    renderList();
+    renderInventory();
+    toast(result.applied
+      ? `В инвентарь загружено ресурсов: ${fmt(result.applied)}`
+      : 'В тексте не найдено подходящих строк');
+    return;
+  }
+  if (action === 'chestclear') {
+    if (!state.chestText) {
+      toast('Текст уже пуст');
+      return;
+    }
+    state.chestText = '';
+    saveState();
+    const area = $('#chestText', detail);
+    if (area) area.value = '';
+    if (CK.updateChestStatus) CK.updateChestStatus();
+    toast('Текст сундука очищен — запас в инвентаре сохранён');
     return;
   }
   if (action === 'mapclear') {
@@ -3896,6 +3946,18 @@ detail.addEventListener('input', (event) => {
   if (event.target.id === 'mapSearch') {
     state.mapQuery = event.target.value;
     if (!mapComposing) refreshMapPicker();
+    return;
+  }
+  if (event.target.id === 'chestText') {
+    state.chestText = event.target.value;
+    const result = CK.applyChestTextToInventory(state.chestText);
+    saveState();
+    if (result.applied) {
+      renderList();
+      if (state.invHideEnough) renderInventory();
+      else refreshInventory();
+    }
+    if (!state.invHideEnough && CK.updateChestStatus) CK.updateChestStatus(result.parsed);
     return;
   }
   const sumInput = event.target.closest('.sum-got');
@@ -4224,6 +4286,7 @@ window.addEventListener('hashchange', () => {
 EonTheme.bindToggle($('#themeBtn'));
 applyHashSelection();
 ensureSelection();
+if (CK.syncChestTextWithInventory) CK.syncChestTextWithInventory();
 saveState();
 updateViewUI();
 renderList();

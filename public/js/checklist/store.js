@@ -21,6 +21,7 @@ function setInvAmount(key, value, inv) {
   if (!target) return;
   if (!Number.isFinite(next) || next <= 0) delete target[key];
   else target[key] = Math.min(next, MAX_RESOURCE);
+  if (target === state.inventory && CK.onInventoryAmountChanged) CK.onInventoryAmountChanged(key);
 }
 
 function buildInventory(recipes) {
@@ -107,6 +108,7 @@ function blankState() {
     recipes: [],
     deleted: [],
     inventory: {},
+    chestText: '',
     selectedId: null,
     filter: 'all',
     query: '',
@@ -183,6 +185,7 @@ function loadState() {
           recipes,
           deleted: normalizeDeletedList(data.deleted),
           inventory,
+          chestText: typeof data.chestText === 'string' ? data.chestText : '',
           selectedId: data.selectedId || null,
           filter: ['all', 'active', 'done'].includes(data.filter) ? data.filter : 'all',
           query: '',
@@ -237,6 +240,7 @@ function saveState() {
       recipes: state.recipes,
       deleted: todayDeleted(),
       inventory: state.inventory,
+      chestText: state.chestText || '',
       selectedId: state.selectedId,
       filter: state.filter,
       view: state.view,

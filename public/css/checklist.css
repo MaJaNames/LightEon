@@ -610,6 +610,25 @@ h2 .count {
 .inv-nums { min-width: 78px; text-align: right; color: var(--muted); font: 11.5px ui-monospace, Consolas, monospace; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .inv-nums b { color: var(--ink); }
 .inv-nums-free { min-width: 0; }
+.chest-box {
+  margin-top: 14px; padding: 12px;
+  border: 1px solid var(--line); border-radius: 12px;
+  background: color-mix(in srgb, var(--bg-elev) 72%, transparent);
+}
+.chest-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; margin-bottom: 8px; }
+.chest-title { font-size: 12.5px; font-weight: 600; color: var(--ink); }
+.chest-hint { font-size: 11.5px; line-height: 1.45; color: var(--muted); }
+.chest-text {
+  display: block; width: 100%; min-height: 108px; max-height: 320px; resize: vertical; outline: none;
+  padding: 9px 11px; border: 1px solid var(--line); border-radius: 10px;
+  background: var(--panel); color: var(--ink);
+  font: 12px/1.55 ui-monospace, Consolas, monospace;
+}
+.chest-text:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.chest-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; margin-top: 8px; }
+.chest-foot .spacer { flex: 1; }
+.chest-status { font-size: 11px; line-height: 1.4; color: var(--muted); }
+.chest-status.warn { color: var(--danger); }
 
 /* ---------- Каталог рецептов ---------- */
 .catalog-head .sum-controls .btn { white-space: nowrap; }
@@ -1105,6 +1124,9 @@ label.field input:focus, label.field select:focus, .edit-row input:focus, .edit-
   .map-loc-everywhere { margin-left: 0; }
   .inv-filters .btn { flex: 1 1 auto; }
   .inv-recipe-title { max-width: 140px; }
+  .chest-foot .spacer { display: none; }
+  .chest-foot .btn { flex: 1 1 auto; }
+  .chest-status { flex: 1 1 100%; }
   .catalog-head .sum-controls .btn { flex: 1 1 100%; justify-content: center; }
   .catalog-add { flex: 1 1 100%; justify-content: center; }
   .catalog-item { padding: 5px 9px; font-size: 12px; }
