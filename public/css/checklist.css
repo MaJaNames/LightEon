@@ -4,6 +4,7 @@
   --good-soft: #e5f1e3;
   --danger: #a44235;
   --danger-soft: #f8e6e2;
+  --route-arrow: #d62828;
   --shadow: 0 12px 35px rgba(44, 36, 25, .10);
   --sidebar: 344px;
 }
@@ -12,6 +13,7 @@
   --good-soft: #22352a;
   --danger: #e08b7d;
   --danger-soft: #3a2422;
+  --route-arrow: #ff6b6b;
   --shadow: 0 12px 35px rgba(0, 0, 0, .38);
 }
 
@@ -776,7 +778,7 @@ button.catalog-item:focus-visible {
   stroke: var(--accent); stroke-width: 6; stroke-linecap: round; stroke-opacity: .84;
 }
 .map-route-arrow {
-  fill: var(--accent); stroke: var(--panel); stroke-width: 3; stroke-linejoin: round;
+  fill: var(--route-arrow); stroke: var(--panel); stroke-width: 3; stroke-linejoin: round;
   paint-order: stroke; filter: drop-shadow(0 1px 2px rgba(0, 0, 0, .28));
 }
 .map-route-marker circle { fill: var(--accent); stroke: var(--panel); stroke-width: 2; }

@@ -1866,7 +1866,8 @@ function mapExportColors() {
     line: mapExportCssVar('--line', '#e2dccf'),
     accent: mapExportCssVar('--accent', '#8a5a2b'),
     accentSoft: mapExportCssVar('--accent-soft', '#f0e3d2'),
-    accentInk: mapExportCssVar('--accent-ink', '#6b431f')
+    accentInk: mapExportCssVar('--accent-ink', '#6b431f'),
+    routeArrow: mapExportCssVar('--route-arrow', '#d62828')
   };
 }
 
@@ -1994,7 +1995,7 @@ function mapExportSvg(selected, route) {
         const y = (from.y + to.y) / 2;
         const angle = Math.atan2(to.y - from.y, to.x - from.x) * 180 / Math.PI;
         return `<polygon points="-12,-8 12,0 -12,8" transform="translate(${x.toFixed(1)},${y.toFixed(1)}) rotate(${angle.toFixed(1)})" ` +
-          `fill="${colors.accent}" stroke="${colors.bg}" stroke-width="3" stroke-linejoin="round" paint-order="stroke"/>`;
+          `fill="${colors.routeArrow}" stroke="${colors.bg}" stroke-width="3" stroke-linejoin="round" paint-order="stroke"/>`;
       }).join('')}</g>`
     : '';
   const routeMarkers = routeList.length
