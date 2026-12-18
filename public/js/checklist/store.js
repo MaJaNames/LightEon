@@ -123,6 +123,8 @@ function blankState() {
     catalogRarity: [],
     catalogTags: [],
     mapSelected: [],
+    mapRoute: [],
+    mapRouteMode: false,
     mapQuery: ''
   };
 }
@@ -207,6 +209,13 @@ function loadState() {
               return true;
             });
           })(),
+          mapRoute: (() => {
+            const allowed = new Set((CK.MAP_LOCATIONS || []).map((hex) => hex.id));
+            return (Array.isArray(data.mapRoute) ? data.mapRoute : [])
+              .filter((id) => typeof id === 'string' && allowed.has(id))
+              .slice(0, 500);
+          })(),
+          mapRouteMode: !!data.mapRouteMode,
           mapQuery: ''
         };
         loaded.recipes.forEach((recipe) => syncRecipeFromInventory(recipe, inventory));
@@ -239,7 +248,9 @@ function saveState() {
       invLocation: state.invLocation,
       catalogRarity: state.catalogRarity,
       catalogTags: state.catalogTags,
-      mapSelected: state.mapSelected || []
+      mapSelected: state.mapSelected || [],
+      mapRoute: state.mapRoute || [],
+      mapRouteMode: !!state.mapRouteMode
     }));
   } catch (err) {
     console.warn('Не удалось сохранить чек-лист', err);

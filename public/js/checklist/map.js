@@ -78,6 +78,43 @@
     });
   });
 
+  // Соседство для маршрута: каждая связь проходима в обе стороны.
+  const MAP_ADJACENCY = new Map();
+  MAP_LOCATIONS.forEach((hex) => MAP_ADJACENCY.set(hex.id, []));
+  MAP_LINKS.forEach((link) => {
+    MAP_ADJACENCY.get(link.from).push(link.to);
+    MAP_ADJACENCY.get(link.to).push(link.from);
+  });
+
+  // Кратчайший путь по связям карты: возвращает список id гексов от fromId до toId.
+  function mapShortestPath(fromId, toId) {
+    if (!MAP_ADJACENCY.has(fromId) || !MAP_ADJACENCY.has(toId)) return null;
+    if (fromId === toId) return [fromId];
+    const prev = new Map([[fromId, null]]);
+    const queue = [fromId];
+    for (let head = 0; head < queue.length; head += 1) {
+      const current = queue[head];
+      const neighbors = MAP_ADJACENCY.get(current) || [];
+      for (let i = 0; i < neighbors.length; i += 1) {
+        const next = neighbors[i];
+        if (prev.has(next)) continue;
+        prev.set(next, current);
+        if (next === toId) {
+          const path = [toId];
+          let step = current;
+          while (step != null) {
+            path.push(step);
+            step = prev.get(step);
+          }
+          path.reverse();
+          return path;
+        }
+        queue.push(next);
+      }
+    }
+    return null;
+  }
+
   const MAP_GEOMETRY = (() => {
     const positions = {};
     MAP_LOCATIONS.forEach((hex) => { positions[hex.id] = mapHexPosition(hex); });
@@ -141,6 +178,8 @@
   Object.assign(CK, {
     MAP_LOCATIONS,
     MAP_LINKS,
+    MAP_ADJACENCY,
+    mapShortestPath,
     MAP_HEX_POINTS,
     MAP_GEOMETRY,
     MAP_HEX_RADIUS,
