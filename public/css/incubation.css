@@ -109,20 +109,31 @@ button, input { font: inherit; }
 
 .mat-result { color: var(--muted); font-size: 12px; line-height: 1.45; }
 .mat-result b { color: var(--ink); font-weight: 600; }
+.mat-limit { margin-top: -4px; color: #b45309; font-size: 11.5px; line-height: 1.4; }
+.mat-limit:empty { display: none; }
 
 .totals {
   display: grid; gap: 10px; margin-top: 14px; padding-top: 14px;
   border-top: 1px solid var(--line);
 }
-.total-ip {
-  display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px;
+.total-grid {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px;
+}
+.total-ip, .chance-box {
+  display: grid; gap: 5px; align-content: start;
+  justify-items: start;
 }
 .total-label { font-size: 12px; font-weight: 600; color: var(--muted); }
 .total-ip strong {
   font: 700 30px/1 Georgia, "Times New Roman", serif;
   color: var(--accent-ink); font-variant-numeric: tabular-nums;
 }
-.total-exact { color: var(--muted); font-size: 12px; }
+.chance-box strong {
+  font: 700 30px/1 Georgia, "Times New Roman", serif;
+  color: #4f7d4a; font-variant-numeric: tabular-nums;
+}
+[data-theme="dark"] .chance-box strong { color: #8fc28a; }
+.total-exact, .chance-detail { color: var(--muted); font-size: 12px; line-height: 1.45; }
 
 .limits { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 12px; color: var(--muted); }
 .limits .limit-item b { color: var(--ink); font-weight: 600; font-variant-numeric: tabular-nums; }
@@ -151,5 +162,6 @@ button, input { font: inherit; }
   .page-head h1 { font-size: 21px; }
   .card { padding: 12px; }
   .mat-grid { grid-template-columns: 1fr; }
+  .total-grid { grid-template-columns: 1fr; }
   .ref-table th, .ref-table td { padding: 6px 7px; }
 }

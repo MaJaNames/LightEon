@@ -8,7 +8,7 @@
 <title>Инкубация — Эон Света</title>
 <link rel="stylesheet" href="css/theme.css?v=20">
 <link rel="stylesheet" href="css/header.css?v=1">
-<link rel="stylesheet" href="css/incubation.css?v=1">
+<link rel="stylesheet" href="css/incubation.css?v=2">
 <script src="js/core/theme.js?v=20"></script>
 <script src="js/core/header.js?v=2"></script>
 </head>
@@ -40,10 +40,17 @@
     <div class="mat-list" id="materialRows"></div>
 
     <div class="totals">
-      <div class="total-ip">
-        <span class="total-label">Итого ИП</span>
-        <strong id="totalIp">0</strong>
-        <span class="total-exact" id="totalExact"></span>
+      <div class="total-grid">
+        <div class="total-ip">
+          <span class="total-label">Итого ИП</span>
+          <strong id="totalIp">0</strong>
+          <span class="total-exact" id="totalExact"></span>
+        </div>
+        <div class="chance-box">
+          <span class="total-label">Шанс успеха</span>
+          <strong id="chanceValue">—</strong>
+          <span class="chance-detail" id="chanceDetail"></span>
+        </div>
       </div>
       <div class="limits" id="limitsInfo"></div>
     </div>
@@ -69,11 +76,12 @@
         </tbody>
       </table>
     </div>
-    <p class="note">Дробные количества ингредиентов поддерживаются. Итоговое значение ИП округляется по стандартным правилам (0,5 — вверх). Лимиты одного запуска: 10–30 ядер и 200–600 эссенций.</p>
+    <p class="note">Дробные количества ингредиентов поддерживаются. Итоговое значение ИП округляется по стандартным правилам (0,5 — вверх). Шанс успеха: базовый процент плюс прибавка за ИП сверх минимума, но не выше предела. Для целей «Золото» и «Небо» прибавка за лишний ИП — 1 и 0,25 п.п. соответственно. Материал на ступень ниже даёт половину ИП.</p>
+    <p class="note">Лимиты на каждый тип материала считаются отдельно: 200–600 эссенций и 10–30 ядер. Например, можно ввести 600 бронзовых и 600 древесных эссенций одновременно.</p>
   </section>
 </main>
 
-<script src="js/incubation.js?v=1"></script>
+<script src="js/incubation.js?v=3"></script>
 <script>
   if (window.EonTheme) {
     var themeBtn = document.getElementById('themeBtn');
