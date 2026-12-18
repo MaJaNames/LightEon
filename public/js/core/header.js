@@ -5,6 +5,7 @@
   const LINKS = [
     { id: 'index', href: 'index.html', label: 'Справочник' },
     { id: 'checklist', href: 'checklist.html', label: 'Чек-лист' },
+    { id: 'incubation', href: 'incubation.html', label: 'Инкубация' },
     { id: 'showoff', href: 'showoff.html', label: 'Showoff' },
     { id: 'editor', href: 'editor.html', label: 'Редактор' }
   ];

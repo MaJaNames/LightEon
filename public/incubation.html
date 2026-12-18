@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="ru" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#f4f1ea">
+<title>Инкубация — Эон Света</title>
+<link rel="stylesheet" href="css/theme.css?v=20">
+<link rel="stylesheet" href="css/header.css?v=1">
+<link rel="stylesheet" href="css/incubation.css?v=1">
+<script src="js/core/theme.js?v=20"></script>
+<script src="js/core/header.js?v=2"></script>
+</head>
+<body>
+<eon-header active="incubation" theme-id="themeBtn" brand></eon-header>
+
+<main class="page">
+  <section class="page-head">
+    <h1>Калькулятор инкубации</h1>
+    <p class="lead">Выберите целевую редкость и укажите количество эссенций и ядер. Материалы целевой редкости дают полный ИП, на одну ступень ниже — половину. Материалы выше целевой редкости использовать нельзя.</p>
+  </section>
+
+  <section class="card calc-card">
+    <div class="calc-head">
+      <div>
+        <span class="field-label" id="rarityLabel">Целевая редкость</span>
+        <div class="rarity-picker" id="rarityPicker" role="radiogroup" aria-labelledby="rarityLabel">
+          <button class="rarity-btn" type="button" role="radio" data-rarity="Wood" aria-checked="true" style="--rarity:#5f9367">Дерево</button>
+          <button class="rarity-btn" type="button" role="radio" data-rarity="Bronze" aria-checked="false" style="--rarity:#b07a45">Бронза</button>
+          <button class="rarity-btn" type="button" role="radio" data-rarity="Silver" aria-checked="false" style="--rarity:#808b99">Серебро</button>
+          <button class="rarity-btn" type="button" role="radio" data-rarity="Gold" aria-checked="false" style="--rarity:#c0912f">Золото</button>
+          <button class="rarity-btn" type="button" role="radio" data-rarity="Sky" aria-checked="false" style="--rarity:#4a8fae">Небо</button>
+        </div>
+        <p class="hint" id="allowedHint"></p>
+      </div>
+      <button class="btn small reset-btn" id="resetBtn" type="button">Сбросить</button>
+    </div>
+
+    <div class="mat-list" id="materialRows"></div>
+
+    <div class="totals">
+      <div class="total-ip">
+        <span class="total-label">Итого ИП</span>
+        <strong id="totalIp">0</strong>
+        <span class="total-exact" id="totalExact"></span>
+      </div>
+      <div class="limits" id="limitsInfo"></div>
+    </div>
+  </section>
+
+  <section class="card ref-card">
+    <h2>Значения ИП</h2>
+    <div class="table-wrap">
+      <table class="ref-table">
+        <thead>
+          <tr>
+            <th scope="col">Редкость материала</th>
+            <th scope="col">100 эссенций</th>
+            <th scope="col">10 ядер</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr><td><span class="rarity-dot" style="background:#5f9367"></span>Дерево</td><td>1 ИП</td><td>3 ИП</td></tr>
+          <tr><td><span class="rarity-dot" style="background:#b07a45"></span>Бронза</td><td>2 ИП</td><td>6 ИП</td></tr>
+          <tr><td><span class="rarity-dot" style="background:#808b99"></span>Серебро</td><td>4 ИП</td><td>12 ИП</td></tr>
+          <tr><td><span class="rarity-dot" style="background:#c0912f"></span>Золото</td><td>7 ИП</td><td>21 ИП</td></tr>
+          <tr><td><span class="rarity-dot" style="background:#4a8fae"></span>Небо</td><td>12 ИП</td><td>36 ИП</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="note">Дробные количества ингредиентов поддерживаются. Итоговое значение ИП округляется по стандартным правилам (0,5 — вверх). Лимиты одного запуска: 10–30 ядер и 200–600 эссенций.</p>
+  </section>
+</main>
+
+<script src="js/incubation.js?v=1"></script>
+<script>
+  if (window.EonTheme) {
+    var themeBtn = document.getElementById('themeBtn');
+    if (themeBtn) window.EonTheme.bindToggle(themeBtn);
+  }
+</script>
+</body>
+</html>
