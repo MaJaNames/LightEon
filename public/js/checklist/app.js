@@ -3882,30 +3882,86 @@ $('#importFile').addEventListener('change', (event) => {
 });
 
 /* ---------- Ссылка на список ---------- */
+// В ссылку попадают только рецепты и текст инвентаря (сундуков). Сам инвентарь,
+// выбранные ресурсы и маршрут карты не кодируем: они сильно раздувают ссылку.
+// Названия ресурсов вынесены в общий словарь, строки — в короткие массивы (v: 2).
 function sharePayload() {
-  return {
-    v: 1,
-    recipes: state.recipes.map((recipe) => ({
-      num: recipe.num,
-      type: recipe.type,
-      title: recipe.title,
-      rarity: recipe.rarity,
-      inSummary: !!recipe.inSummary,
-      excluded: !!recipe.excluded,
-      qty: recipe.qty,
-      bonus: recipe.bonus,
-      ether: recipe.ether,
-      items: recipe.items.map((item) => ({
-        name: item.name,
-        cat: item.cat,
-        icon: item.icon,
-        need: item.need
-      }))
-    })),
-    inventory: state.inventory || {},
-    mapSelected: Array.isArray(state.mapSelected) ? state.mapSelected : [],
-    mapRoute: Array.isArray(state.mapRoute) ? state.mapRoute : []
+  const names = [];
+  const nameIndex = new Map();
+  const nameId = (name) => {
+    let idx = nameIndex.get(name);
+    if (idx == null) {
+      idx = names.length;
+      nameIndex.set(name, idx);
+      names.push(name);
+    }
+    return idx;
   };
+  const rows = state.recipes.map((recipe) => {
+    const items = (recipe.items || []).map((item) => (
+      [nameId(String(item.name || '')), item.cat, item.icon, item.need]
+    ));
+    let flags = 0;
+    if (recipe.inSummary) flags |= 1;
+    if (recipe.excluded) flags |= 2;
+    return [
+      recipe.num,
+      recipe.title,
+      recipe.type,
+      recipe.rarity,
+      flags,
+      recipe.qty == null ? 1 : recipe.qty,
+      recipe.bonus == null ? 0 : recipe.bonus,
+      Math.max(0, Math.floor(Number(recipe.ether) || 0)),
+      items
+    ];
+  });
+  const payload = { v: 2, d: names, r: rows };
+  const chestText = typeof state.chestText === 'string' ? state.chestText : '';
+  if (chestText.trim()) {
+    // Текст инвентаря храним построчно: строки-позиции, которые точно
+    // раскладываются обратно в тот же текст, кодируем короткими массивами.
+    const sources = [];
+    const sourceIndex = new Map();
+    const encodeSource = (source) => {
+      let idx = sourceIndex.get(source);
+      if (idx == null) {
+        idx = sources.length;
+        sourceIndex.set(source, idx);
+        sources.push(source);
+      }
+      return idx;
+    };
+    payload.c = chestText.split('\n').map((line) => {
+      const item = CK.parseChestItem ? CK.parseChestItem(line) : null;
+      if (!item || chestItemLine(item, item.amount) !== line) return line;
+      return [item.num, encodeSource(item.source), item.catRaw, nameId(item.name), item.rarity, item.amount];
+    });
+    if (sources.length) payload.s = sources;
+  }
+  return payload;
+}
+
+function decodeShareChestText(payload) {
+  if (!payload) return '';
+  if (typeof payload.c === 'string') return payload.c;
+  if (!Array.isArray(payload.c)) return '';
+  const dict = Array.isArray(payload.d) ? payload.d : [];
+  const sources = Array.isArray(payload.s) ? payload.s : [];
+  return payload.c.map((entry) => {
+    if (typeof entry === 'string') return entry;
+    if (!Array.isArray(entry)) return '';
+    const name = dict[Math.floor(Number(entry[3]))];
+    if (typeof name !== 'string' || !name) return '';
+    const amount = Math.max(0, Math.floor(Number(entry[5]) || 0));
+    return chestItemLine({
+      num: entry[0] == null ? '' : String(entry[0]),
+      source: sources[Math.floor(Number(entry[1]))] || '',
+      catRaw: String(entry[2] || ''),
+      name,
+      rarity: String(entry[4] || '')
+    }, amount);
+  }).join('\n');
 }
 
 function bytesToBase64Url(bytes) {
@@ -3951,6 +4007,42 @@ async function decodeSharePayload(token) {
   }
   if (kind === 'raw') return JSON.parse(new TextDecoder().decode(bytes));
   throw new Error('unknown format');
+}
+
+function expandSharePayload(payload) {
+  if (!payload || typeof payload !== 'object') return [];
+  if (payload.v === 2 && Array.isArray(payload.r)) {
+    const dict = Array.isArray(payload.d) ? payload.d : [];
+    return payload.r.map((row) => {
+      if (!Array.isArray(row)) return null;
+      const [num, title, type, rarity, flags, qty, bonus, ether, items] = row;
+      const flagBits = Math.floor(Number(flags) || 0);
+      const raw = {
+        num,
+        title,
+        type,
+        rarity,
+        inSummary: (flagBits & 1) !== 0,
+        excluded: (flagBits & 2) !== 0,
+        qty: qty == null ? 1 : qty,
+        bonus: bonus == null ? 0 : bonus,
+        ether: Math.max(0, Math.floor(Number(ether) || 0)),
+        items: (Array.isArray(items) ? items : []).reduce((list, item) => {
+          if (!Array.isArray(item)) return list;
+          const name = dict[Math.floor(Number(item[0]))];
+          if (typeof name !== 'string' || !name) return list;
+          list.push({ name, cat: item[1], icon: item[2], need: item[3] });
+          return list;
+        }, [])
+      };
+      return normalizeIncoming(raw);
+    }).filter(Boolean);
+  }
+  // Старые ссылки (v: 1) с полным списком и инвентарём.
+  if (Array.isArray(payload.recipes)) {
+    return payload.recipes.map((raw) => normalizeIncoming(raw)).filter(Boolean);
+  }
+  return [];
 }
 
 function shareInventory(raw) {
@@ -4005,7 +4097,7 @@ function openShareLinkModal(url) {
       <button class="icon-btn" type="button" data-close aria-label="Закрыть">✕</button>
     </div>
     <div class="modal-body">
-      <p class="hint">Скопируйте ссылку и отправьте её. Получатель сможет заменить свой список или добавить рецепты к текущему. Ссылка передаёт рецепты, инвентарь и отмеченные ресурсы с маршрутом карты.</p>
+      <p class="hint">Скопируйте ссылку и отправьте её. Получатель сможет заменить свой список или добавить рецепты к текущему. Ссылка передаёт рецепты и текст инвентаря (если он заполнен).</p>
       <input class="share-url" id="shareUrl" type="text" readonly value="${esc(url)}" aria-label="Ссылка на список">
     </div>
     <div class="modal-foot">
@@ -4067,13 +4159,60 @@ async function shareList() {
   openShareLinkModal(url);
 }
 
+function chestItemLine(item, amount) {
+  let prefix = '';
+  if (item.num) prefix += `${item.num}. `;
+  if (item.source) prefix += `${item.source} · `;
+  return `${prefix}[${item.catRaw || item.cat}] ${item.name} [${item.rarity}] x${amount}`;
+}
+
+// Добавляет ресурсы из чужого текста инвентаря: количества берём по максимуму,
+// а строки для ресурсов, которых нет в текущем тексте, дописываем в конец.
+function mergeChestText(text) {
+  if (!String(text || '').trim()) return;
+  if (!String(state.chestText || '').trim()) {
+    state.chestText = text;
+    if (CK.applyChestTextToInventory) CK.applyChestTextToInventory(text);
+    return;
+  }
+  if (!CK.parseChestText || !CK.chestTotals) return;
+  const incoming = CK.parseChestText(text);
+  const current = CK.parseChestText(state.chestText);
+  const haveKeys = new Set((current.items || []).map((item) => item.key).filter(Boolean));
+  const totals = CK.chestTotals(incoming);
+  totals.forEach((amount, key) => {
+    if (amount > invAmount(key)) setInvAmount(key, amount);
+  });
+  const extraLines = [];
+  const seen = new Set();
+  (incoming.items || []).forEach((item) => {
+    if (!item.key || haveKeys.has(item.key) || seen.has(item.key)) return;
+    seen.add(item.key);
+    const amount = invAmount(item.key) || item.amount;
+    extraLines.push(chestItemLine(item, amount));
+  });
+  if (!extraLines.length) return;
+  const base = String(state.chestText).replace(/\s+$/, '');
+  state.chestText = `${base ? `${base}\n` : ''}${extraLines.join('\n')}`;
+}
+
 function applyShareReplace(payload, incoming) {
   const undo = captureUndo(['recipes', 'inventory', 'chestText', 'mapSelected', 'mapRoute']);
   const recipes = incoming.map((recipe) => normalizeRecipe({ ...recipe, id: uid() }));
   state.recipes = recipes;
-  state.inventory = shareInventory(payload.inventory);
-  state.mapSelected = shareMapSelected(payload.mapSelected);
-  state.mapRoute = shareMapRoute(payload.mapRoute);
+  if (payload.v === 2) {
+    const chestText = decodeShareChestText(payload);
+    state.inventory = {};
+    state.chestText = '';
+    if (chestText.trim()) {
+      state.chestText = chestText;
+      if (CK.applyChestTextToInventory) CK.applyChestTextToInventory(chestText);
+    }
+  } else {
+    state.inventory = shareInventory(payload.inventory);
+    state.mapSelected = shareMapSelected(payload.mapSelected);
+    state.mapRoute = shareMapRoute(payload.mapRoute);
+  }
   syncAllFromInventory();
   if (CK.syncChestTextWithInventory) CK.syncChestTextWithInventory();
   state.selectedId = recipes[0] ? recipes[0].id : null;
@@ -4089,10 +4228,24 @@ function applyShareReplace(payload, incoming) {
 
 function applyShareMerge(payload, incoming) {
   const undo = captureUndo(['recipes', 'inventory', 'chestText', 'mapSelected', 'mapRoute']);
-  const sharedInv = shareInventory(payload.inventory);
-  Object.keys(sharedInv).forEach((key) => {
-    if (sharedInv[key] > invAmount(key)) setInvAmount(key, sharedInv[key]);
-  });
+  if (payload.v === 2) {
+    mergeChestText(decodeShareChestText(payload));
+  } else {
+    const sharedInv = shareInventory(payload.inventory);
+    Object.keys(sharedInv).forEach((key) => {
+      if (sharedInv[key] > invAmount(key)) setInvAmount(key, sharedInv[key]);
+    });
+    const selected = shareMapSelected(payload.mapSelected);
+    if (selected.length) {
+      const list = mapSelectedList().slice();
+      selected.forEach((key) => {
+        if (!list.includes(key)) list.push(key);
+      });
+      state.mapSelected = list;
+    }
+    const route = shareMapRoute(payload.mapRoute);
+    if (route.length && !mapRouteList().length) state.mapRoute = route;
+  }
   let added = 0, updated = 0, first = null;
   incoming.forEach((parsed) => {
     const result = mergeImported(parsed);
@@ -4100,16 +4253,6 @@ function applyShareMerge(payload, incoming) {
     else added += 1;
     if (!first) first = result.recipe;
   });
-  const selected = shareMapSelected(payload.mapSelected);
-  if (selected.length) {
-    const list = mapSelectedList().slice();
-    selected.forEach((key) => {
-      if (!list.includes(key)) list.push(key);
-    });
-    state.mapSelected = list;
-  }
-  const route = shareMapRoute(payload.mapRoute);
-  if (route.length && !mapRouteList().length) state.mapRoute = route;
   syncAllFromInventory();
   if (CK.syncChestTextWithInventory) CK.syncChestTextWithInventory();
   if (first) state.selectedId = first.id;
@@ -4128,10 +4271,15 @@ function applyShareMerge(payload, incoming) {
 
 function openShareImportModal(payload, incoming) {
   const count = incoming.length;
+  const chestText = decodeShareChestText(payload);
+  const chestItems = chestText.trim() && CK.parseChestText ? CK.parseChestText(chestText).items.length : 0;
   const invCount = Object.keys(shareInventory(payload.inventory)).length;
   const current = state.recipes.length;
+  const extras = [];
+  if (chestItems) extras.push(`текст инвентаря (${fmt(chestItems)} ${plural(chestItems, 'позиция', 'позиции', 'позиций')})`);
+  if (invCount) extras.push(`инвентарь (${fmt(invCount)} ${plural(invCount, 'позиция', 'позиции', 'позиций')})`);
   const notes = [
-    `В ссылке ${fmt(count)} ${plural(count, 'рецепт', 'рецепта', 'рецептов')}${invCount ? ` и инвентарь (${fmt(invCount)} ${plural(invCount, 'позиция', 'позиции', 'позиций')})` : ''}.`
+    `В ссылке ${fmt(count)} ${plural(count, 'рецепт', 'рецепта', 'рецептов')}${extras.length ? ` и ${extras.join(', ')}` : ''}.`
   ];
   if (current) {
     notes.push(`В вашем чек-листе сейчас ${fmt(current)} ${plural(current, 'рецепт', 'рецепта', 'рецептов')}. Замена уберёт текущий список, добавление — объединит рецепты и инвентарь.`);
@@ -4183,11 +4331,11 @@ async function importShareFromUrl() {
     toast('Не удалось прочитать ссылку со списком');
     return;
   }
-  if (!payload || payload.v !== 1 || !Array.isArray(payload.recipes)) {
+  if (!payload || (payload.v !== 1 && payload.v !== 2)) {
     toast('Ссылка со списком повреждена');
     return;
   }
-  const incoming = payload.recipes.map((raw) => normalizeIncoming(raw)).filter(Boolean);
+  const incoming = expandSharePayload(payload);
   if (!incoming.length) {
     toast('В ссылке нет рецептов');
     return;
