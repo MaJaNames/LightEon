@@ -1059,13 +1059,22 @@ label.field input:focus, label.field select:focus, .edit-row input:focus, .edit-
 /* ---------- Тост ---------- */
 .toast {
   position: fixed; left: 50%; bottom: 24px; z-index: 100;
+  display: flex; align-items: center; gap: 12px;
+  max-width: min(560px, calc(100vw - 32px));
   padding: 10px 16px; border-radius: 10px;
   background: #2b2620; color: #f7f1e4;
   font-size: 13px; box-shadow: 0 8px 30px rgba(0, 0, 0, .28);
   transform: translate(-50%, 6px); opacity: 0; pointer-events: none;
   transition: opacity .18s, transform .18s;
 }
-.toast.show { opacity: 1; transform: translate(-50%, 0); }
+.toast.show { opacity: 1; transform: translate(-50%, 0); pointer-events: auto; }
+.toast-action {
+  flex: none; padding: 5px 10px; border: 0; border-radius: 7px;
+  background: #f7f1e4; color: #2b2620; font: inherit; font-size: 12px; font-weight: 600;
+  cursor: pointer;
+}
+.toast-action:hover { background: #fff; }
+.toast-action:focus-visible { outline: 2px solid #f7f1e4; outline-offset: 2px; }
 
 /* ---------- Адаптивность ---------- */
 @media (max-width: 980px) {

@@ -44,11 +44,55 @@ const MAP_ZOOM_MAX = 3.2;
 const MAP_ZOOM_STEP = 1.5;
 const MAP_ZOOM_LOW = 1.35;
 
-function toast(message) {
+function hideToast() {
+  clearTimeout(toastTimer);
+  toastEl.classList.remove('show');
+}
+
+function toast(message, action) {
   toastEl.textContent = message;
+  if (action && typeof action.onClick === 'function') {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'toast-action';
+    button.textContent = action.label || 'Отменить';
+    button.addEventListener('click', () => {
+      hideToast();
+      action.onClick();
+    });
+    toastEl.appendChild(button);
+  }
   toastEl.classList.add('show');
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => toastEl.classList.remove('show'), 2300);
+  toastTimer = setTimeout(hideToast, action ? 8000 : 2300);
+}
+
+// Снимок изменяемых срезов состояния — для отмены действия из тоста.
+function captureUndo(keys) {
+  const data = {};
+  keys.forEach((key) => {
+    data[key] = JSON.parse(JSON.stringify(state[key]));
+  });
+  return { keys: keys.slice(), data };
+}
+
+function applyUndo(entry) {
+  if (!entry) return;
+  entry.keys.forEach((key) => {
+    state[key] = entry.data[key];
+  });
+  if (entry.keys.includes('recipes')) ensureSelection();
+  saveState();
+  renderAll();
+  toast('Действие отменено');
+}
+
+function showUndoToast(message, entry) {
+  if (!entry) {
+    toast(message);
+    return;
+  }
+  toast(message, { label: 'Отменить', onClick: () => applyUndo(entry) });
 }
 
 function resourceTagHTML(entry, extraClass) {
@@ -2736,7 +2780,8 @@ async function copySummaryResources() {
 
 function deleteRecipes(recipes) {
   const targets = (Array.isArray(recipes) ? recipes : [recipes]).filter(Boolean);
-  if (!targets.length) return 0;
+  if (!targets.length) return { removed: 0, undo: null };
+  const undo = captureUndo(['recipes', 'deleted']);
   const ids = new Set(targets.map((recipe) => recipe.id));
   state.deleted = todayDeleted();
   const now = Date.now();
@@ -2752,20 +2797,21 @@ function deleteRecipes(recipes) {
     });
     removed += 1;
   });
-  if (!removed) return 0;
+  if (!removed) return { removed: 0, undo: null };
   if (state.selectedId && ids.has(state.selectedId)) state.selectedId = null;
   saveState();
   renderAll();
   if (!state.recipes.length) {
     try { history.replaceState(null, '', location.pathname + location.search); } catch (err) { /* ignore */ }
   }
-  return removed;
+  return { removed, undo };
 }
 
 function deleteRecipe(recipe) {
   if (!recipe) return;
-  if (!deleteRecipes([recipe])) return;
-  toast('Рецепт удалён — можно вернуть до конца дня');
+  const result = deleteRecipes([recipe]);
+  if (!result.removed) return;
+  showUndoToast('Рецепт удалён — можно вернуть до конца дня', result.undo);
 }
 
 function deletedTimeText(timestamp) {
@@ -2784,6 +2830,7 @@ function restoreDeleted(archiveId) {
     modal.close();
     return;
   }
+  const undo = captureUndo(['recipes', 'deleted']);
   const [entry] = list.splice(idx, 1);
   const recipe = normalizeRecipe(entry.recipe);
   if (state.recipes.some((item) => item.id === recipe.id)) recipe.id = uid();
@@ -2797,7 +2844,7 @@ function restoreDeleted(archiveId) {
   saveState();
   renderAll();
   modal.close();
-  toast('Рецепт возвращён');
+  showUndoToast('Рецепт возвращён', undo);
 }
 
 function restoreAllDeleted() {
@@ -2806,6 +2853,7 @@ function restoreAllDeleted() {
     modal.close();
     return;
   }
+  const undo = captureUndo(['recipes', 'deleted']);
   const entries = list.splice(0, list.length);
   const existingIds = new Set(state.recipes.map((recipe) => recipe.id));
   entries.forEach((entry) => {
@@ -2824,7 +2872,7 @@ function restoreAllDeleted() {
   saveState();
   renderAll();
   modal.close();
-  toast(`Возвращено рецептов: ${fmt(entries.length)}`);
+  showUndoToast(`Возвращено рецептов: ${fmt(entries.length)}`, undo);
 }
 
 function openDeleted() {
@@ -2870,6 +2918,7 @@ function openDeleted() {
 
 function addDemo() {
   const parsed = parseRecipes(DEMO_TEXT).recipes;
+  const undo = captureUndo(['recipes']);
   let first = null;
   parsed.forEach((item) => {
     const result = mergeParsed(item);
@@ -2882,7 +2931,7 @@ function addDemo() {
   searchInput.value = '';
   saveState();
   renderAll();
-  toast('Пример добавлен');
+  showUndoToast('Пример добавлен', undo);
 }
 
 /* ---------- Модальное окно добавления ---------- */
@@ -3031,6 +3080,7 @@ function openAdd() {
       }
 
       let added = 0, updated = 0, first = null;
+      const undo = captureUndo(['recipes']);
       recipes.forEach((item) => {
         const result = mergeParsed(item);
         if (result.updated) updated += 1;
@@ -3050,7 +3100,7 @@ function openAdd() {
       const parts = [];
       if (added) parts.push(`добавлено ${added}`);
       if (updated) parts.push(`обновлено ${updated}`);
-      toast(parts.join(', ') || 'Готово');
+      showUndoToast(parts.join(', ') || 'Готово', undo);
     });
   });
 }
@@ -3216,6 +3266,7 @@ $('#importFile').addEventListener('change', (event) => {
         return;
       }
 
+      const undo = captureUndo(['recipes', 'inventory', 'chestText']);
       const overwrite = $('#importOverwrite') && $('#importOverwrite').checked;
 
       if (overwrite) {
@@ -3244,7 +3295,7 @@ $('#importFile').addEventListener('change', (event) => {
         searchInput.value = '';
         saveState();
         renderAll();
-        toast(`Импорт: перезаписано ${incoming.length} ${plural(incoming.length, 'рецепт', 'рецепта', 'рецептов')}`);
+        showUndoToast(`Импорт: перезаписано ${incoming.length} ${plural(incoming.length, 'рецепт', 'рецепта', 'рецептов')}`, undo);
         return;
       }
 
@@ -3288,7 +3339,7 @@ $('#importFile').addEventListener('change', (event) => {
       const parts = [];
       if (added) parts.push(`добавлено ${added}`);
       if (updated) parts.push(`обновлено ${updated}`);
-      toast(`Импорт: ${parts.join(', ')}`);
+      showUndoToast(`Импорт: ${parts.join(', ')}`, undo);
     } catch (err) {
       console.error(err);
       window.alert('Не удалось прочитать файл. Нужен JSON, созданный кнопкой «Экспорт».');
@@ -3393,8 +3444,10 @@ if (deleteVisibleBtn) {
       : `Удалить видимые рецепты (${fmt(targets.length)} из ${fmt(all)})? Они попадут в «Удалённые за сегодня» — вернуть можно будет до конца дня.`;
     if (!window.confirm(question)) return;
     deleteMode = false;
-    const removed = deleteRecipes(targets);
-    if (removed) toast(`Удалено рецептов: ${fmt(removed)} — можно вернуть до конца дня`);
+    const result = deleteRecipes(targets);
+    if (result.removed) {
+      showUndoToast(`Удалено рецептов: ${fmt(result.removed)} — можно вернуть до конца дня`, result.undo);
+    }
   });
 }
 
@@ -3690,8 +3743,9 @@ detail.addEventListener('click', (event) => {
   if (action === 'catalogadd') {
     const recipe = catalogState.byKey.get(actionEl.dataset.catalogAdd || '');
     if (!recipe) return;
+    const undo = captureUndo(['recipes']);
     const added = addCatalogToChecklist([recipe]);
-    if (added) toast('Рецепт добавлен в чек-лист');
+    if (added) showUndoToast('Рецепт добавлен в чек-лист', undo);
     return;
   }
   if (action === 'catalogaddall') {
@@ -3701,10 +3755,13 @@ detail.addEventListener('click', (event) => {
       const question = `Добавить в чек-лист ${fmt(found.length)} ${plural(found.length, 'рецепт', 'рецепта', 'рецептов')}?`;
       if (!window.confirm(question)) return;
     }
+    const undo = captureUndo(['recipes']);
     const added = addCatalogToChecklist(found);
-    toast(added
-      ? `Добавлено в чек-лист: ${fmt(added)} ${plural(added, 'рецепт', 'рецепта', 'рецептов')}`
-      : 'Все найденные рецепты уже в чек-листе');
+    if (added) {
+      showUndoToast(`Добавлено в чек-лист: ${fmt(added)} ${plural(added, 'рецепт', 'рецепта', 'рецептов')}`, undo);
+    } else {
+      toast('Все найденные рецепты уже в чек-листе');
+    }
     return;
   }
   if (action === 'catalogmore') {
@@ -3729,13 +3786,14 @@ detail.addEventListener('click', (event) => {
   }
   if (action === 'invclear') {
     if (!window.confirm('Обнулить весь запас в инвентаре?')) return;
+    const undo = captureUndo(['recipes', 'inventory', 'chestText']);
     state.inventory = {};
     if (CK.syncChestTextWithInventory) CK.syncChestTextWithInventory();
     syncAllFromInventory();
     saveState();
     renderList();
     renderInventory();
-    toast('Запас очищен');
+    showUndoToast('Запас очищен', undo);
     return;
   }
   if (action === 'chestapply') {
@@ -3876,7 +3934,8 @@ detail.addEventListener('click', (event) => {
   }
 
   switch (action) {
-    case 'all':
+    case 'all': {
+      const undo = captureUndo(['recipes', 'inventory']);
       [].concat(
         recipe.ether > 0 ? [{ cat: 'Ether', name: 'Эфир', need: recipe.ether }] : [],
         recipe.items
@@ -3886,18 +3945,21 @@ detail.addEventListener('click', (event) => {
       });
       syncAllFromInventory();
       afterInventoryChange();
-      toast('Все ресурсы отмечены');
+      showUndoToast('Все ресурсы отмечены', undo);
       break;
-    case 'reset':
+    }
+    case 'reset': {
       if (!window.confirm('Обнулить количество этих ресурсов в инвентаре? Это затронет другие рецепты, где они используются.')) break;
+      const undo = captureUndo(['recipes', 'inventory']);
       [].concat(
         recipe.ether > 0 ? [{ cat: 'Ether', name: 'Эфир', need: recipe.ether }] : [],
         recipe.items
       ).forEach((item) => setInvAmount(itemKey(item), 0));
       syncAllFromInventory();
       afterInventoryChange();
-      toast('Количество сброшено');
+      showUndoToast('Количество сброшено', undo);
       break;
+    }
     case 'copy':
       copyRecipe(recipe);
       break;
