@@ -577,13 +577,14 @@ function selectRecipe(id) {
 
 function syncHash() {
   try {
+    const query = location.search || '';
     if (state.view === 'summary' || state.view === 'inventory' || state.view === 'map' || state.view === 'catalog') {
-      history.replaceState(null, '', `#${state.view}`);
+      history.replaceState(null, '', `${location.pathname}${query}#${state.view}`);
       return;
     }
     const recipe = selectedRecipe();
-    if (recipe) history.replaceState(null, '', recipeHash(recipe));
-    else history.replaceState(null, '', location.pathname + location.search);
+    if (recipe) history.replaceState(null, '', `${location.pathname}${query}${recipeHash(recipe)}`);
+    else history.replaceState(null, '', location.pathname + query);
   } catch (err) { /* file:// может запретить */ }
 }
 
@@ -3502,6 +3503,320 @@ $('#importFile').addEventListener('change', (event) => {
   reader.readAsText(file);
 });
 
+/* ---------- Ссылка на список ---------- */
+function sharePayload() {
+  return {
+    v: 1,
+    recipes: state.recipes.map((recipe) => ({
+      num: recipe.num,
+      type: recipe.type,
+      title: recipe.title,
+      rarity: recipe.rarity,
+      inSummary: !!recipe.inSummary,
+      excluded: !!recipe.excluded,
+      qty: recipe.qty,
+      bonus: recipe.bonus,
+      ether: recipe.ether,
+      items: recipe.items.map((item) => ({
+        name: item.name,
+        cat: item.cat,
+        icon: item.icon,
+        need: item.need
+      }))
+    })),
+    inventory: state.inventory || {},
+    mapSelected: Array.isArray(state.mapSelected) ? state.mapSelected : [],
+    mapRoute: Array.isArray(state.mapRoute) ? state.mapRoute : []
+  };
+}
+
+function bytesToBase64Url(bytes) {
+  let binary = '';
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) {
+    binary += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
+  }
+  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
+}
+
+function base64UrlToBytes(text) {
+  const normalized = String(text || '').replace(/-/g, '+').replace(/_/g, '/');
+  const padded = normalized + '='.repeat((4 - normalized.length % 4) % 4);
+  const binary = atob(padded);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
+  return bytes;
+}
+
+async function encodeSharePayload(payload) {
+  const json = JSON.stringify(payload);
+  if (typeof CompressionStream === 'function') {
+    try {
+      const stream = new Blob([json]).stream().pipeThrough(new CompressionStream('gzip'));
+      const buffer = await new Response(stream).arrayBuffer();
+      return `gz.${bytesToBase64Url(new Uint8Array(buffer))}`;
+    } catch (err) { /* ниже — без сжатия */ }
+  }
+  return `raw.${bytesToBase64Url(new TextEncoder().encode(json))}`;
+}
+
+async function decodeSharePayload(token) {
+  const dot = token.indexOf('.');
+  if (dot < 0) throw new Error('bad format');
+  const kind = token.slice(0, dot);
+  const bytes = base64UrlToBytes(token.slice(dot + 1));
+  if (kind === 'gz') {
+    if (typeof DecompressionStream !== 'function') throw new Error('no decompressor');
+    const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'));
+    const buffer = await new Response(stream).arrayBuffer();
+    return JSON.parse(new TextDecoder().decode(buffer));
+  }
+  if (kind === 'raw') return JSON.parse(new TextDecoder().decode(bytes));
+  throw new Error('unknown format');
+}
+
+function shareInventory(raw) {
+  const inv = {};
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return inv;
+  Object.keys(raw).forEach((key) => {
+    const amount = Math.floor(Number(raw[key]));
+    if (Number.isFinite(amount) && amount > 0) inv[key] = Math.min(amount, MAX_RESOURCE);
+  });
+  return inv;
+}
+
+function shareMapSelected(raw) {
+  const allowed = new Map((CK.ATLAS || []).map((entry) => [entry.key, entry]));
+  const seen = new Set();
+  return (Array.isArray(raw) ? raw : []).filter((key) => {
+    const entry = typeof key === 'string' ? allowed.get(key) : null;
+    if (!entry || seen.has(key)) return false;
+    if (CK.mapEntrySelectable && !CK.mapEntrySelectable(entry)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
+function shareMapRoute(raw) {
+  const allowed = new Set((CK.MAP_LOCATIONS || []).map((hex) => hex.id));
+  return (Array.isArray(raw) ? raw : [])
+    .filter((id) => typeof id === 'string' && allowed.has(id))
+    .slice(0, 500);
+}
+
+function cleanShareUrl() {
+  try {
+    const url = new URL(location.href);
+    url.searchParams.delete('share');
+    history.replaceState(null, '', url.pathname + url.search + url.hash);
+  } catch (err) { /* ignore */ }
+}
+
+function buildShareUrl(token) {
+  const url = new URL(location.href);
+  url.search = '';
+  url.hash = '';
+  url.searchParams.set('share', token);
+  return url.toString();
+}
+
+function openShareLinkModal(url) {
+  openModal(`<div class="modal-card">
+    <div class="modal-head">
+      <h2>Ссылка на список</h2>
+      <button class="icon-btn" type="button" data-close aria-label="Закрыть">✕</button>
+    </div>
+    <div class="modal-body">
+      <p class="hint">Скопируйте ссылку и отправьте её. Получатель сможет заменить свой список или добавить рецепты к текущему. Ссылка передаёт рецепты, инвентарь и отмеченные ресурсы с маршрутом карты.</p>
+      <input class="share-url" id="shareUrl" type="text" readonly value="${esc(url)}" aria-label="Ссылка на список">
+    </div>
+    <div class="modal-foot">
+      <span class="spacer"></span>
+      <button class="btn primary" type="button" data-share-copy>Копировать</button>
+      <button class="btn ghost" type="button" data-close>Закрыть</button>
+    </div>
+  </div>`, () => {
+    const input = $('#shareUrl', modal);
+    const copyBtn = $('[data-share-copy]', modal);
+    if (input) {
+      input.focus();
+      input.select();
+    }
+    if (copyBtn) {
+      copyBtn.addEventListener('click', async () => {
+        try {
+          await navigator.clipboard.writeText(url);
+        } catch (err) {
+          if (input) {
+            input.select();
+            fallbackCopy(url);
+          }
+        }
+        toast('Ссылка скопирована');
+      });
+    }
+  });
+}
+
+async function shareList() {
+  if (!state.recipes.length) {
+    toast('Список пуст — нечем делиться');
+    return;
+  }
+  if (location.protocol !== 'http:' && location.protocol !== 'https:') {
+    toast('Ссылка работает только с сайта по http(s), не из локального файла');
+    return;
+  }
+  let token;
+  try {
+    token = await encodeSharePayload(sharePayload());
+  } catch (err) {
+    toast('Не удалось собрать ссылку');
+    return;
+  }
+  const url = buildShareUrl(token);
+  if (url.length > 30000) {
+    toast('Список слишком большой для ссылки — используйте «Экспорт»');
+    return;
+  }
+  if (navigator.clipboard && window.isSecureContext) {
+    try {
+      await navigator.clipboard.writeText(url);
+      toast(`Ссылка на список скопирована: ${fmt(state.recipes.length)} ${plural(state.recipes.length, 'рецепт', 'рецепта', 'рецептов')}`);
+      return;
+    } catch (err) { /* покажем окно со ссылкой */ }
+  }
+  openShareLinkModal(url);
+}
+
+function applyShareReplace(payload, incoming) {
+  const undo = captureUndo(['recipes', 'inventory', 'chestText', 'mapSelected', 'mapRoute']);
+  const recipes = incoming.map((recipe) => normalizeRecipe({ ...recipe, id: uid() }));
+  state.recipes = recipes;
+  state.inventory = shareInventory(payload.inventory);
+  state.mapSelected = shareMapSelected(payload.mapSelected);
+  state.mapRoute = shareMapRoute(payload.mapRoute);
+  syncAllFromInventory();
+  if (CK.syncChestTextWithInventory) CK.syncChestTextWithInventory();
+  state.selectedId = recipes[0] ? recipes[0].id : null;
+  state.view = 'recipes';
+  state.filter = 'all';
+  state.query = '';
+  searchInput.value = '';
+  saveState();
+  modal.close();
+  renderAll();
+  showUndoToast(`Список из ссылки: ${fmt(recipes.length)} ${plural(recipes.length, 'рецепт', 'рецепта', 'рецептов')}`, undo);
+}
+
+function applyShareMerge(payload, incoming) {
+  const undo = captureUndo(['recipes', 'inventory', 'chestText', 'mapSelected', 'mapRoute']);
+  const sharedInv = shareInventory(payload.inventory);
+  Object.keys(sharedInv).forEach((key) => {
+    if (sharedInv[key] > invAmount(key)) setInvAmount(key, sharedInv[key]);
+  });
+  let added = 0, updated = 0, first = null;
+  incoming.forEach((parsed) => {
+    const result = mergeImported(parsed);
+    if (result.updated) updated += 1;
+    else added += 1;
+    if (!first) first = result.recipe;
+  });
+  const selected = shareMapSelected(payload.mapSelected);
+  if (selected.length) {
+    const list = mapSelectedList().slice();
+    selected.forEach((key) => {
+      if (!list.includes(key)) list.push(key);
+    });
+    state.mapSelected = list;
+  }
+  const route = shareMapRoute(payload.mapRoute);
+  if (route.length && !mapRouteList().length) state.mapRoute = route;
+  syncAllFromInventory();
+  if (CK.syncChestTextWithInventory) CK.syncChestTextWithInventory();
+  if (first) state.selectedId = first.id;
+  state.view = 'recipes';
+  state.filter = 'all';
+  state.query = '';
+  searchInput.value = '';
+  saveState();
+  modal.close();
+  renderAll();
+  const parts = [];
+  if (added) parts.push(`добавлено ${added}`);
+  if (updated) parts.push(`обновлено ${updated}`);
+  showUndoToast(`Из ссылки: ${parts.join(', ') || 'список не изменился'}`, undo);
+}
+
+function openShareImportModal(payload, incoming) {
+  const count = incoming.length;
+  const invCount = Object.keys(shareInventory(payload.inventory)).length;
+  const current = state.recipes.length;
+  const notes = [
+    `В ссылке ${fmt(count)} ${plural(count, 'рецепт', 'рецепта', 'рецептов')}${invCount ? ` и инвентарь (${fmt(invCount)} ${plural(invCount, 'позиция', 'позиции', 'позиций')})` : ''}.`
+  ];
+  if (current) {
+    notes.push(`В вашем чек-листе сейчас ${fmt(current)} ${plural(current, 'рецепт', 'рецепта', 'рецептов')}. Замена уберёт текущий список, добавление — объединит рецепты и инвентарь.`);
+  } else {
+    notes.push('Ваш чек-лист пуст — список можно сразу загрузить.');
+  }
+  const mergeBtn = current
+    ? '<button class="btn ghost" type="button" data-share-merge>Добавить к текущему</button>'
+    : '';
+  openModal(`<div class="modal-card">
+    <div class="modal-head">
+      <h2>Список по ссылке</h2>
+      <button class="icon-btn" type="button" data-close aria-label="Закрыть">✕</button>
+    </div>
+    <div class="modal-body">
+      ${notes.map((line) => `<p class="hint">${esc(line)}</p>`).join('')}
+    </div>
+    <div class="modal-foot">
+      <button class="btn ghost" type="button" data-close>Отмена</button>
+      <span class="spacer"></span>
+      ${mergeBtn}
+      <button class="btn primary" type="button" data-share-replace>${current ? 'Заменить текущий' : 'Загрузить список'}</button>
+    </div>
+  </div>`, () => {
+    const replaceBtn = $('[data-share-replace]', modal);
+    if (replaceBtn) replaceBtn.addEventListener('click', () => applyShareReplace(payload, incoming));
+    const mergeEl = $('[data-share-merge]', modal);
+    if (mergeEl) mergeEl.addEventListener('click', () => applyShareMerge(payload, incoming));
+  });
+}
+
+async function importShareFromUrl() {
+  let token = '';
+  try {
+    token = new URLSearchParams(location.search).get('share') || '';
+  } catch (err) {
+    return;
+  }
+  if (!token) return;
+  cleanShareUrl();
+  if (token.length > 400000) {
+    toast('Ссылка со списком слишком длинная');
+    return;
+  }
+  let payload;
+  try {
+    payload = await decodeSharePayload(token);
+  } catch (err) {
+    toast('Не удалось прочитать ссылку со списком');
+    return;
+  }
+  if (!payload || payload.v !== 1 || !Array.isArray(payload.recipes)) {
+    toast('Ссылка со списком повреждена');
+    return;
+  }
+  const incoming = payload.recipes.map((raw) => normalizeIncoming(raw)).filter(Boolean);
+  if (!incoming.length) {
+    toast('В ссылке нет рецептов');
+    return;
+  }
+  openShareImportModal(payload, incoming);
+}
+
 /* ---------- Меню и клавиши ---------- */
 function openSidebar() {
   sidebar.classList.add('open');
@@ -3545,6 +3860,8 @@ $('#deletedBtn').addEventListener('click', openDeleted);
 $('#menuBtn').addEventListener('click', openSidebar);
 $('#exportBtn').addEventListener('click', exportData);
 $('#importBtn').addEventListener('click', () => $('#importFile').click());
+const shareBtn = $('#shareBtn');
+if (shareBtn) shareBtn.addEventListener('click', shareList);
 scrim.addEventListener('click', closeSidebar);
 
 $$('.view-tab').forEach((tab) => {
@@ -4637,4 +4954,5 @@ updateViewUI();
 renderList();
 renderCurrent();
 syncHash();
+importShareFromUrl();
 })();

@@ -235,6 +235,12 @@ a { color: var(--accent-ink); }
   font-size: 12px;
 }
 .ghost-btn:hover { border-color: var(--accent); color: var(--accent-ink); }
+.share-btn { flex: none; width: 100%; cursor: pointer; }
+.share-url {
+  width: 100%; padding: 9px 10px; border: 1px solid var(--line); border-radius: 8px;
+  background: var(--bg-elev); color: var(--ink);
+  font: 12px/1.4 ui-monospace, Consolas, monospace;
+}
 .deleted-btn { display: flex; align-items: center; justify-content: center; gap: 6px; width: 100%; cursor: pointer; }
 .deleted-btn span {
   min-width: 20px; padding: 1px 6px; border-radius: 99px;
