@@ -4344,6 +4344,37 @@ window.addEventListener('hashchange', () => {
   }
 });
 
+// Изменения из другой вкладки: забираем данные, но не трогаем локальный интерфейс.
+window.addEventListener('storage', (event) => {
+  if (event.key !== STORAGE_KEY || !event.newValue || event.newValue === event.oldValue) return;
+  const local = {
+    selectedId: state.selectedId,
+    filter: state.filter,
+    view: state.view,
+    query: state.query,
+    summaryScope: state.summaryScope,
+    summaryHideDone: state.summaryHideDone,
+    sumQuery: state.sumQuery,
+    invQuery: state.invQuery,
+    invHideEnough: state.invHideEnough,
+    invActivity: state.invActivity,
+    invRarity: state.invRarity,
+    invLocation: state.invLocation,
+    catalogQuery: state.catalogQuery,
+    catalogRarity: state.catalogRarity,
+    catalogTags: state.catalogTags,
+    mapQuery: state.mapQuery
+  };
+  const next = loadState();
+  Object.assign(state, next, local);
+  ensureSelection();
+  updateViewUI();
+  renderList();
+  renderCurrent();
+  syncHash();
+  toast('Чек-лист обновлён в другой вкладке');
+});
+
 /* ---------- Старт ---------- */
 EonTheme.bindToggle($('#themeBtn'));
 applyHashSelection();
