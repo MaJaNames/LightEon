@@ -89,25 +89,6 @@ a { color: var(--accent-ink); }
 .chip-btn span { font-size: 10px; opacity: .8; }
 .chip-btn:hover { border-color: var(--accent); color: var(--accent-ink); }
 .chip-btn.active { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-ink); font-weight: 600; }
-.delete-mode {
-  display: flex; align-items: center; gap: 8px;
-  margin: 0 14px 8px; padding: 8px 10px;
-  border: 1px solid var(--line); border-radius: 9px;
-  background: var(--panel); color: var(--muted);
-  font-size: 12px; line-height: 1.2; cursor: pointer; user-select: none;
-  transition: border-color .15s, background .15s, color .15s;
-}
-.delete-mode input {
-  width: 17px; height: 17px; margin: 0; flex: none;
-  accent-color: var(--danger); cursor: pointer;
-}
-.delete-mode:hover { border-color: var(--danger); }
-.delete-mode.on {
-  border-color: var(--danger); background: var(--danger-soft);
-  color: var(--danger); font-weight: 600;
-}
-.delete-mode-hint { display: none; margin-left: auto; font-size: 12px; font-weight: 500; opacity: .85; }
-.delete-mode.on .delete-mode-hint { display: inline; }
 .list-summary {
   display: flex; justify-content: space-between; padding: 2px 18px 7px;
   font-size: 10.5px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted);
@@ -143,14 +124,6 @@ a { color: var(--accent-ink); }
 .ri-tool:hover, .ri-tool:focus-visible { background: var(--accent-soft); color: var(--accent-ink); outline: none; }
 .ri-tool:focus-visible { box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 35%, transparent); }
 .ri-tool:disabled { opacity: .25; cursor: default; }
-.recipe-list.deleting .ri-tools { display: none; }
-.recipe-list.deleting .ri-wrap { grid-template-columns: minmax(0, 1fr); }
-.recipe-list.deleting .ri { grid-template-columns: minmax(0, 1fr) auto; padding-right: 10px; }
-.recipe-list.deleting .ri-drag { display: none; }
-.recipe-list.deleting .ri:hover { background: var(--danger-soft); }
-.recipe-list.deleting .ri:hover .ri-title { color: var(--danger); }
-.delete-bulk { margin: -2px 14px 8px; }
-.delete-bulk .btn { width: 100%; justify-content: center; padding: 7px 10px; font-size: 12px; }
 .select-toggle {
   display: flex; align-items: center; gap: 8px; width: calc(100% - 28px);
   margin: 0 14px 8px; padding: 8px 10px;
@@ -1146,8 +1119,6 @@ label.field input:focus, label.field select:focus, .edit-row input:focus, .edit-
   .view-bar { padding: 14px 18px 0; }
   .detail { padding: 24px 18px 70px; }
   h1 { font-size: 26px; }
-  .delete-mode { min-height: 44px; padding: 10px 12px; font-size: 13px; }
-  .delete-mode input { width: 20px; height: 20px; }
   .select-toggle { min-height: 44px; padding: 10px 12px; font-size: 13px; }
   .select-toggle-mark { width: 20px; height: 20px; }
   .select-bulk-actions .btn { min-height: 38px; }

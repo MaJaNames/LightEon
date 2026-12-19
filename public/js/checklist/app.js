@@ -30,7 +30,6 @@ const toastEl = $('#toast');
 let toastTimer = null;
 let dragRecipeId = null;
 let dropTarget = null;
-let deleteMode = false;
 let selectMode = false;
 const selectedIds = new Set();
 let invLocOpen = false;
@@ -218,26 +217,12 @@ function renderList() {
   const done = counted.filter((recipe) => stats(recipe).ready).length;
   const deletedCountEl = $('#deletedCount');
   if (deletedCountEl) deletedCountEl.textContent = todayDeleted().length;
-  const deleteToggle = $('#deleteMode');
-  if (deleteToggle) deleteToggle.checked = deleteMode;
-  const deleteLabel = $('#deleteModeLabel');
-  if (deleteLabel) deleteLabel.classList.toggle('on', deleteMode);
-  listEl.classList.toggle('deleting', deleteMode);
   listEl.classList.toggle('selecting', selectMode);
   const existingIds = new Set(state.recipes.map((recipe) => recipe.id));
   selectedIds.forEach((id) => {
     if (!existingIds.has(id)) selectedIds.delete(id);
   });
   const list = visibleRecipes();
-  const deleteBulk = $('#deleteBulk');
-  const deleteVisibleBtn = $('#deleteVisibleBtn');
-  if (deleteBulk) deleteBulk.hidden = !deleteMode;
-  if (deleteVisibleBtn) {
-    deleteVisibleBtn.disabled = !list.length;
-    deleteVisibleBtn.textContent = list.length && list.length < all
-      ? `Удалить видимые (${fmt(list.length)} из ${fmt(all)})`
-      : `Удалить все рецепты${all ? ` (${fmt(all)})` : ''}`;
-  }
   const selectToggle = $('#selectToggle');
   if (selectToggle) {
     selectToggle.classList.toggle('on', selectMode);
@@ -302,10 +287,8 @@ function renderList() {
       : '';
     const active = state.view === 'recipes' && recipe.id === state.selectedId;
     const picked = selectMode && selectedIds.has(recipe.id);
-    const locked = deleteMode || selectMode;
-    const rowTitle = selectMode
-      ? ' title="Нажмите, чтобы выбрать или снять выбор"'
-      : (deleteMode ? ' title="Нажмите, чтобы удалить рецепт"' : '');
+    const locked = selectMode;
+    const rowTitle = selectMode ? ' title="Нажмите, чтобы выбрать или снять выбор"' : '';
     const lead = selectMode
       ? '<span class="ri-pick" aria-hidden="true">✓</span>'
       : '<span class="ri-drag" aria-hidden="true" title="Перетащить">⋮⋮</span>';
@@ -3891,26 +3874,11 @@ $$('.chip-btn').forEach((button) => {
   });
 });
 
-const deleteModeInput = $('#deleteMode');
-if (deleteModeInput) {
-  deleteModeInput.addEventListener('change', () => {
-    deleteMode = deleteModeInput.checked;
-    if (deleteMode) {
-      selectMode = false;
-      selectedIds.clear();
-    }
-    clearDragState();
-    renderList();
-    if (deleteMode) toast('Режим удаления: нажмите на рецепт, чтобы удалить');
-  });
-}
-
 const selectToggleBtn = $('#selectToggle');
 if (selectToggleBtn) {
   selectToggleBtn.addEventListener('click', () => {
     selectMode = !selectMode;
     if (selectMode) {
-      deleteMode = false;
       clearDragState();
     } else {
       selectedIds.clear();
@@ -3990,25 +3958,6 @@ if (selDeleteBtn) {
   });
 }
 
-const deleteVisibleBtn = $('#deleteVisibleBtn');
-if (deleteVisibleBtn) {
-  deleteVisibleBtn.addEventListener('click', () => {
-    if (!deleteMode) return;
-    const targets = visibleRecipes();
-    if (!targets.length) return;
-    const all = state.recipes.length;
-    const question = targets.length === all
-      ? `Удалить все рецепты (${fmt(all)})? Они попадут в «Удалённые за сегодня» — вернуть можно будет до конца дня.`
-      : `Удалить видимые рецепты (${fmt(targets.length)} из ${fmt(all)})? Они попадут в «Удалённые за сегодня» — вернуть можно будет до конца дня.`;
-    if (!window.confirm(question)) return;
-    deleteMode = false;
-    const result = deleteRecipes(targets);
-    if (result.removed) {
-      showUndoToast(`Удалено рецептов: ${fmt(result.removed)} — можно вернуть до конца дня`, result.undo);
-    }
-  });
-}
-
 searchInput.addEventListener('input', () => {
   state.query = searchInput.value;
   const changed = selectFirstVisible();
@@ -4033,11 +3982,6 @@ listEl.addEventListener('click', (event) => {
     renderList();
     return;
   }
-  if (deleteMode) {
-    const recipe = state.recipes.find((entry) => entry.id === item.dataset.id);
-    if (recipe) deleteRecipe(recipe);
-    return;
-  }
   if (state.view === 'recipes' && item.dataset.id === state.selectedId) {
     closeSidebar();
     return;
@@ -4059,7 +4003,7 @@ function clearDragState() {
 }
 
 listEl.addEventListener('dragstart', (event) => {
-  if (deleteMode || selectMode) {
+  if (selectMode) {
     event.preventDefault();
     return;
   }
