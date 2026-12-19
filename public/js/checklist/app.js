@@ -1829,6 +1829,7 @@ function mapRouteSummaryHTML(selected, route) {
   const affected = stats.filter((entry) => entry.count > 0).length;
   const actions = route.length
     ? `<div class="map-route-actions">
+        <button class="map-clear" type="button" data-act="maproutecopy" title="Скопировать маршрут текстом">Копировать</button>
         <button class="map-clear" type="button" data-act="maprouteundo" title="Убрать последний шаг маршрута">← Шаг назад</button>
         <button class="map-clear" type="button" data-act="maprouteclear" title="Очистить маршрут">Сбросить</button>
       </div>`
@@ -1862,6 +1863,42 @@ function mapRouteSummaryHTML(selected, route) {
     </div>
     ${resourcesHTML}
   </section>`;
+}
+
+function mapRouteCopyText(route) {
+  const list = mapRouteList();
+  const hexes = mapRouteByHex(list);
+  if (!hexes.length) return '';
+  const moves = mapRouteMoves(list);
+  const lines = [
+    `Маршрут: ${hexes.length} ${plural(hexes.length, 'локация', 'локации', 'локаций')}, переходов: ${fmt(moves)}`
+  ];
+  hexes.forEach((hex, index) => {
+    lines.push(`${index + 1}. ${hex.name}`);
+  });
+  const stats = mapRouteAffected(mapSelectedList(), list).filter((entry) => entry.count > 0);
+  if (stats.length) {
+    lines.push('', 'Затронутые ресурсы:');
+    stats.forEach(({ item, count }) => {
+      lines.push(`${item.num}. ${item.entry.name} — ${fmt(count)} ${plural(count, 'раз', 'раза', 'раз')}`);
+    });
+  }
+  return lines.join('\n');
+}
+
+async function copyMapRoute() {
+  const route = mapRouteList();
+  if (!route.length) {
+    toast('Маршрут не проложен');
+    return;
+  }
+  const text = mapRouteCopyText(route);
+  try {
+    await navigator.clipboard.writeText(text);
+  } catch (err) {
+    fallbackCopy(text);
+  }
+  toast('Маршрут скопирован текстом');
 }
 
 function mapRouteSet(nextRoute) {
@@ -4069,6 +4106,10 @@ detail.addEventListener('click', (event) => {
   if (action === 'mapzoomin') { stepMapZoom(1); return; }
   if (action === 'mapzoomout') { stepMapZoom(-1); return; }
   if (action === 'mapzoomreset') { resetMapZoom(); return; }
+  if (action === 'maproutecopy') {
+    copyMapRoute();
+    return;
+  }
   if (action === 'maprouteundo') {
     const route = mapRouteList();
     if (route.length) {
