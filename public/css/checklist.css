@@ -151,6 +151,52 @@ a { color: var(--accent-ink); }
 .recipe-list.deleting .ri:hover .ri-title { color: var(--danger); }
 .delete-bulk { margin: -2px 14px 8px; }
 .delete-bulk .btn { width: 100%; justify-content: center; padding: 7px 10px; font-size: 12px; }
+.select-toggle {
+  display: flex; align-items: center; gap: 8px; width: calc(100% - 28px);
+  margin: 0 14px 8px; padding: 8px 10px;
+  border: 1px solid var(--line); border-radius: 9px;
+  background: var(--panel); color: var(--muted);
+  font: inherit; font-size: 12px; line-height: 1.2; text-align: left;
+  cursor: pointer; transition: border-color .15s, background .15s, color .15s;
+}
+.select-toggle:hover { border-color: var(--accent); color: var(--accent-ink); }
+.select-toggle.on {
+  border-color: var(--accent); background: var(--accent-soft);
+  color: var(--accent-ink); font-weight: 600;
+}
+.select-toggle-mark {
+  display: grid; place-items: center; flex: none;
+  width: 17px; height: 17px; border: 1.5px solid currentColor; border-radius: 4px;
+  font-size: 11px; line-height: 1;
+}
+.select-toggle.on .select-toggle-mark { background: var(--accent); border-color: var(--accent); color: #fff; }
+.select-bulk {
+  display: grid; gap: 7px; margin: -2px 14px 8px; padding: 8px 10px;
+  border: 1px solid var(--accent); border-radius: 9px; background: var(--accent-soft);
+}
+.select-bulk[hidden] { display: none; }
+.select-bulk-head { display: flex; align-items: center; gap: 8px; font-size: 11.5px; color: var(--accent-ink); }
+.select-bulk-head b { margin-right: auto; }
+.select-link {
+  padding: 0; border: 0; background: none; color: var(--accent-ink);
+  font: inherit; font-size: 11px; text-decoration: underline; cursor: pointer;
+}
+.select-link:disabled { opacity: .45; cursor: default; text-decoration: none; }
+.select-bulk-actions { display: flex; flex-wrap: wrap; gap: 5px; }
+.select-bulk-actions .btn { flex: 1 1 auto; justify-content: center; padding: 6px 8px; font-size: 11.5px; }
+.select-bulk-actions .btn:disabled { opacity: .45; cursor: default; }
+.recipe-list.selecting .ri-tools { display: none; }
+.recipe-list.selecting .ri-wrap { grid-template-columns: minmax(0, 1fr); }
+.recipe-list.selecting .ri { grid-template-columns: 22px minmax(0, 1fr) auto; padding-right: 10px; }
+.recipe-list.selecting .ri-drag { display: none; }
+.ri-pick {
+  display: grid; place-items: center; width: 18px; height: 18px;
+  border: 1.5px solid var(--muted); border-radius: 5px;
+  color: transparent; font-size: 11px; font-weight: 700; line-height: 1;
+}
+.ri.selected { background: var(--accent-soft); border-color: var(--accent); }
+.ri.selected .ri-pick { background: var(--accent); border-color: var(--accent); color: #fff; }
+.recipe-list.selecting .ri:hover { background: var(--accent-soft); }
 .ri.active { background: var(--panel); border-color: var(--line); box-shadow: 0 2px 8px rgba(40, 32, 22, .05); }
 .ri-main { display: block; min-width: 0; }
 .ri-title {
@@ -1095,6 +1141,9 @@ label.field input:focus, label.field select:focus, .edit-row input:focus, .edit-
   h1 { font-size: 26px; }
   .delete-mode { min-height: 44px; padding: 10px 12px; font-size: 13px; }
   .delete-mode input { width: 20px; height: 20px; }
+  .select-toggle { min-height: 44px; padding: 10px 12px; font-size: 13px; }
+  .select-toggle-mark { width: 20px; height: 20px; }
+  .select-bulk-actions .btn { min-height: 38px; }
   .ri { grid-template-columns: minmax(0, 1fr) auto; padding: 10px 6px 10px 10px; }
   .ri-drag { display: none; }
   .ri-wrap { grid-template-columns: minmax(0, 1fr) 48px; }

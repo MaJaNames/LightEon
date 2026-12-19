@@ -7,7 +7,7 @@
 <meta name="theme-color" content="#f4f1ea">
 <title>Чек-лист рецептов — Эон Света</title>
 <link rel="stylesheet" href="css/theme.css?v=22">
-<link rel="stylesheet" href="css/checklist.css?v=30">
+<link rel="stylesheet" href="css/checklist.css?v=31">
 <link rel="stylesheet" href="css/header.css?v=1">
 <script src="js/core/theme.js?v=22"></script>
 <script src="js/core/header.js?v=2"></script>
@@ -44,6 +44,23 @@
     </label>
     <div class="delete-bulk" id="deleteBulk" hidden>
       <button class="btn danger" id="deleteVisibleBtn" type="button">Удалить все рецепты</button>
+    </div>
+
+    <button class="select-toggle" id="selectToggle" type="button" aria-pressed="false">
+      <span class="select-toggle-mark" aria-hidden="true"></span>
+      <span>Выбрать рецепты</span>
+    </button>
+    <div class="select-bulk" id="selectBulk" hidden>
+      <div class="select-bulk-head">
+        <b id="selectCount">Выбрано: 0</b>
+        <button class="select-link" id="selectAllVisible" type="button">Все видимые</button>
+        <button class="select-link" id="selectClear" type="button">Снять</button>
+      </div>
+      <div class="select-bulk-actions">
+        <button class="btn ghost small" id="selSummary" type="button" disabled>★ В сводку</button>
+        <button class="btn ghost small" id="selCopy" type="button" disabled>Копировать</button>
+        <button class="btn danger small" id="selDelete" type="button" disabled>Удалить</button>
+      </div>
     </div>
 
     <div class="list-summary"><span>Рецепты</span><span id="listSummary">0 готово</span></div>
@@ -91,6 +108,6 @@
 <script src="js/checklist/store.js?v=25"></script>
 <script src="js/checklist/chest.js?v=1"></script>
 <script src="js/checklist/catalog.js?v=22"></script>
-<script src="js/checklist/app.js?v=32"></script>
+<script src="js/checklist/app.js?v=33"></script>
 </body>
 </html>

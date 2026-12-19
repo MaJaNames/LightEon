@@ -31,6 +31,8 @@ let toastTimer = null;
 let dragRecipeId = null;
 let dropTarget = null;
 let deleteMode = false;
+let selectMode = false;
+const selectedIds = new Set();
 let invLocOpen = false;
 let catalogTagsOpen = false;
 let catalogComposing = false;
@@ -157,6 +159,10 @@ function visibleRecipes() {
   return list;
 }
 
+function checkedRecipes() {
+  return state.recipes.filter((recipe) => selectedIds.has(recipe.id));
+}
+
 function reorderRecipe(dragId, targetId, placeAfter) {
   if (!dragId || !targetId || dragId === targetId) return false;
   const from = state.recipes.findIndex((recipe) => recipe.id === dragId);
@@ -216,6 +222,11 @@ function renderList() {
   const deleteLabel = $('#deleteModeLabel');
   if (deleteLabel) deleteLabel.classList.toggle('on', deleteMode);
   listEl.classList.toggle('deleting', deleteMode);
+  listEl.classList.toggle('selecting', selectMode);
+  const existingIds = new Set(state.recipes.map((recipe) => recipe.id));
+  selectedIds.forEach((id) => {
+    if (!existingIds.has(id)) selectedIds.delete(id);
+  });
   const list = visibleRecipes();
   const deleteBulk = $('#deleteBulk');
   const deleteVisibleBtn = $('#deleteVisibleBtn');
@@ -226,6 +237,35 @@ function renderList() {
       ? `Удалить видимые (${fmt(list.length)} из ${fmt(all)})`
       : `Удалить все рецепты${all ? ` (${fmt(all)})` : ''}`;
   }
+  const selectToggle = $('#selectToggle');
+  if (selectToggle) {
+    selectToggle.classList.toggle('on', selectMode);
+    selectToggle.setAttribute('aria-pressed', String(selectMode));
+    const mark = $('.select-toggle-mark', selectToggle);
+    if (mark) mark.textContent = selectMode ? '✓' : '';
+  }
+  const selectBulk = $('#selectBulk');
+  if (selectBulk) selectBulk.hidden = !selectMode;
+  const checked = checkedRecipes();
+  const selectCount = $('#selectCount');
+  if (selectCount) selectCount.textContent = `Выбрано: ${fmt(checked.length)}`;
+  const allVisibleSelected = list.length > 0 && list.every((recipe) => selectedIds.has(recipe.id));
+  const selectAllBtn = $('#selectAllVisible');
+  if (selectAllBtn) {
+    selectAllBtn.disabled = !list.length;
+    selectAllBtn.textContent = allVisibleSelected ? 'Снять видимые' : 'Все видимые';
+  }
+  const selectClearBtn = $('#selectClear');
+  if (selectClearBtn) selectClearBtn.disabled = !checked.length;
+  const selSummaryBtn = $('#selSummary');
+  if (selSummaryBtn) {
+    selSummaryBtn.disabled = !checked.length;
+    selSummaryBtn.textContent = checked.length && checked.every((recipe) => recipe.inSummary) ? '☆ Из сводки' : '★ В сводку';
+  }
+  const selCopyBtn = $('#selCopy');
+  if (selCopyBtn) selCopyBtn.disabled = !checked.length;
+  const selDeleteBtn = $('#selDelete');
+  if (selDeleteBtn) selDeleteBtn.disabled = !checked.length;
   $('#fAllCount').textContent = all;
   $('#fActiveCount').textContent = counted.length - done;
   $('#fDoneCount').textContent = done;
@@ -260,11 +300,19 @@ function renderList() {
       ? '<span class="ri-excluded" title="Исключён из расчётов">⦸</span>'
       : '';
     const active = state.view === 'recipes' && recipe.id === state.selectedId;
+    const picked = selectMode && selectedIds.has(recipe.id);
+    const locked = deleteMode || selectMode;
+    const rowTitle = selectMode
+      ? ' title="Нажмите, чтобы выбрать или снять выбор"'
+      : (deleteMode ? ' title="Нажмите, чтобы удалить рецепт"' : '');
+    const lead = selectMode
+      ? '<span class="ri-pick" aria-hidden="true">✓</span>'
+      : '<span class="ri-drag" aria-hidden="true" title="Перетащить">⋮⋮</span>';
     const canUp = index > 0;
     const canDown = index < list.length - 1;
-    return `<div class="ri-wrap"${deleteMode ? '' : ' draggable="true"'} data-order-id="${esc(recipe.id)}">
-      <button class="ri${active ? ' active' : ''}${s.ready ? ' ready' : ''}${recipe.excluded ? ' excluded' : ''}" type="button" data-id="${esc(recipe.id)}"${deleteMode ? ' title="Нажмите, чтобы удалить рецепт"' : ''}>
-        <span class="ri-drag" aria-hidden="true" title="Перетащить">⋮⋮</span>
+    return `<div class="ri-wrap"${locked ? '' : ' draggable="true"'} data-order-id="${esc(recipe.id)}">
+      <button class="ri${active ? ' active' : ''}${picked ? ' selected' : ''}${s.ready ? ' ready' : ''}${recipe.excluded ? ' excluded' : ''}" type="button" data-id="${esc(recipe.id)}"${rowTitle}>
+        ${lead}
         <span class="ri-main">
           <span class="ri-title">${excludedMark}${sumMark}${highlightText(recipe.title, state.query)}</span>
           <span class="ri-meta">${meta}${craftMark}<span>${s.ready ? '· ✓ готов' : `· ${fmt(s.got)} / ${fmt(s.total)}`}</span></span>
@@ -3459,9 +3507,98 @@ const deleteModeInput = $('#deleteMode');
 if (deleteModeInput) {
   deleteModeInput.addEventListener('change', () => {
     deleteMode = deleteModeInput.checked;
+    if (deleteMode) {
+      selectMode = false;
+      selectedIds.clear();
+    }
     clearDragState();
     renderList();
     if (deleteMode) toast('Режим удаления: нажмите на рецепт, чтобы удалить');
+  });
+}
+
+const selectToggleBtn = $('#selectToggle');
+if (selectToggleBtn) {
+  selectToggleBtn.addEventListener('click', () => {
+    selectMode = !selectMode;
+    if (selectMode) {
+      deleteMode = false;
+      clearDragState();
+    } else {
+      selectedIds.clear();
+    }
+    renderList();
+    if (selectMode) toast('Режим выбора: отметьте рецепты, затем выберите действие');
+  });
+}
+
+const selectAllBtn = $('#selectAllVisible');
+if (selectAllBtn) {
+  selectAllBtn.addEventListener('click', () => {
+    const list = visibleRecipes();
+    if (!list.length) return;
+    const allVisible = list.every((recipe) => selectedIds.has(recipe.id));
+    list.forEach((recipe) => {
+      if (allVisible) selectedIds.delete(recipe.id);
+      else selectedIds.add(recipe.id);
+    });
+    renderList();
+  });
+}
+
+const selectClearBtn = $('#selectClear');
+if (selectClearBtn) {
+  selectClearBtn.addEventListener('click', () => {
+    if (!selectedIds.size) return;
+    selectedIds.clear();
+    renderList();
+  });
+}
+
+const selSummaryBtn = $('#selSummary');
+if (selSummaryBtn) {
+  selSummaryBtn.addEventListener('click', () => {
+    const targets = checkedRecipes();
+    if (!targets.length) return;
+    const turnOn = !targets.every((recipe) => recipe.inSummary);
+    const undo = captureUndo(['recipes']);
+    targets.forEach((recipe) => { recipe.inSummary = turnOn; });
+    saveState();
+    renderAll();
+    showUndoToast(turnOn
+      ? `Добавлено в сводку: ${fmt(targets.length)}`
+      : `Убрано из сводки: ${fmt(targets.length)}`, undo);
+  });
+}
+
+const selCopyBtn = $('#selCopy');
+if (selCopyBtn) {
+  selCopyBtn.addEventListener('click', async () => {
+    const targets = checkedRecipes();
+    if (!targets.length) return;
+    const text = targets.map((recipe) => recipeToText(recipe)).join('\n\n');
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch (err) {
+      fallbackCopy(text);
+    }
+    toast(`Скопировано рецептов: ${fmt(targets.length)}`);
+  });
+}
+
+const selDeleteBtn = $('#selDelete');
+if (selDeleteBtn) {
+  selDeleteBtn.addEventListener('click', () => {
+    const targets = checkedRecipes();
+    if (!targets.length) return;
+    const question = `Удалить выбранные рецепты (${fmt(targets.length)})? Они попадут в «Удалённые за сегодня» — вернуть можно будет до конца дня.`;
+    if (!window.confirm(question)) return;
+    selectMode = false;
+    selectedIds.clear();
+    const result = deleteRecipes(targets);
+    if (result.removed) {
+      showUndoToast(`Удалено рецептов: ${fmt(result.removed)} — можно вернуть до конца дня`, result.undo);
+    }
   });
 }
 
@@ -3501,6 +3638,13 @@ listEl.addEventListener('click', (event) => {
   }
   const item = event.target.closest('.ri');
   if (!item) return;
+  if (selectMode) {
+    const id = item.dataset.id;
+    if (selectedIds.has(id)) selectedIds.delete(id);
+    else selectedIds.add(id);
+    renderList();
+    return;
+  }
   if (deleteMode) {
     const recipe = state.recipes.find((entry) => entry.id === item.dataset.id);
     if (recipe) deleteRecipe(recipe);
@@ -3527,7 +3671,7 @@ function clearDragState() {
 }
 
 listEl.addEventListener('dragstart', (event) => {
-  if (deleteMode) {
+  if (deleteMode || selectMode) {
     event.preventDefault();
     return;
   }
