@@ -1025,6 +1025,266 @@ function inventoryRecipesHTML(entry) {
   )).join('')}</div>`;
 }
 
+/* ---------- Где используется ресурс (инвентарь) ---------- */
+let usageState = null;
+
+function resourceBaseLower(name) {
+  const parts = splitName(name);
+  return (parts.base || name || '').trim().toLowerCase();
+}
+
+function recipeItemMatchesResource(item, target) {
+  if (!item || !target) return false;
+  if (resourceBaseLower(item.name) !== resourceBaseLower(target.name)) return false;
+  let code = '';
+  if (CK.stripRarityNote) {
+    const note = CK.stripRarityNote(item.name);
+    code = note && note.code ? note.code : '';
+  }
+  if (!code) code = itemRarity(item);
+  return !(target.rarity && code && code !== target.rarity);
+}
+
+function resourceUsageList(target) {
+  const list = [];
+  const checklistIds = new Set();
+  const collect = (items) => items.filter((item) => recipeItemMatchesResource(item, target));
+  if (catalogState.loaded) {
+    catalogState.recipes.forEach((recipe) => {
+      const matches = collect(recipe.items);
+      if (!matches.length) return;
+      const need = matches.reduce((sum, item) => sum + (Number(item.need) || 0), 0);
+      const inChecklist = findRecipeMatch(recipe);
+      if (inChecklist) checklistIds.add(inChecklist.id);
+      list.push({
+        key: `catalog|${recipe.key}`,
+        catalogKey: recipe.key,
+        num: recipe.num,
+        title: recipe.title,
+        type: recipe.type,
+        rarity: recipe.rarity,
+        need,
+        checklistId: inChecklist ? inChecklist.id : ''
+      });
+    });
+  }
+  state.recipes.forEach((recipe) => {
+    if (checklistIds.has(recipe.id)) return;
+    const matches = collect(recipe.items || []);
+    if (!matches.length) return;
+    const need = matches.reduce((sum, item) => sum + effectiveNeed(recipe, item.need), 0);
+    list.push({
+      key: `list|${recipe.id}`,
+      catalogKey: '',
+      num: recipe.num,
+      title: recipe.title,
+      type: recipe.type,
+      rarity: recipe.rarity || itemRarity(matches[0]),
+      need,
+      checklistId: recipe.id
+    });
+  });
+  return sortCatalogRecipes(list);
+}
+
+function resourceUsageTags(list) {
+  const set = new Set();
+  list.forEach((recipe) => {
+    if (recipe.type) set.add(recipe.type);
+  });
+  return [...set].sort((a, b) => a.localeCompare(b, 'en'));
+}
+
+function resourceUsageRowHTML(recipe) {
+  const inChecklist = !!recipe.checklistId;
+  const action = inChecklist
+    ? `<button class="btn ghost small" type="button" data-usage-open="${esc(recipe.checklistId)}">Открыть</button>`
+    : (recipe.catalogKey
+      ? `<button class="btn primary small" type="button" data-usage-add="${esc(recipe.catalogKey)}">＋ В чек-лист</button>`
+      : '');
+  return `<div class="usage-item">
+    <div class="usage-item-main">
+      <div class="usage-item-top">
+        ${recipe.rarity ? rarityBadgeHTML(recipe.rarity) : ''}
+        <span class="usage-num">№${esc(recipe.num)}</span>
+        ${recipe.type ? `<span class="catalog-tag">[${esc(recipe.type)}]</span>` : ''}
+        <span class="usage-title">${esc(recipe.title)}</span>
+      </div>
+    </div>
+    <span class="usage-need" title="Сколько нужно на один рецепт">×${fmt(recipe.need)}</span>
+    <div class="usage-action">
+      ${inChecklist ? '<span class="usage-in">✓ в чек-листе</span>' : ''}
+      ${action}
+    </div>
+  </div>`;
+}
+
+function usageModalHTML() {
+  const stateNow = usageState;
+  if (!stateNow) return '';
+  const target = stateNow.target;
+  const all = resourceUsageList(target);
+  const availableTags = resourceUsageTags(all);
+  const rarityFilter = stateNow.rarityFilter || [];
+  const tagFilter = (stateNow.tagFilter || []).filter((tag) => availableTags.includes(tag));
+  const filtered = all.filter((recipe) => {
+    if (rarityFilter.length && !rarityFilter.includes(recipe.rarity)) return false;
+    if (tagFilter.length && !tagFilter.includes(recipe.type)) return false;
+    return true;
+  });
+  const info = catInfo(target.cat);
+  const have = invAmount(target.key);
+  const inChecklistCount = all.filter((recipe) => recipe.checklistId).length;
+  const loadingCatalog = !catalogState.loaded && stateNow.loading;
+  const catalogError = !catalogState.loaded && catalogState.error;
+  const rarityColors = CK.RARITY_COLORS || {};
+  const rarityChips = catalogRarityOrder().map((code) => {
+    const on = rarityFilter.includes(code);
+    const color = rarityColors[code] || '';
+    return `<button class="inv-chip${on ? ' on' : ''}" type="button" data-usage-rarity="${esc(code)}" data-usage-focus="rarity-${esc(code)}" aria-pressed="${on}" title="${esc(RARITY[code] || code)}"${color ? ` style="--rc:${esc(color)}"` : ''}><b>${esc(code)}</b><span>${esc(RARITY[code] || '')}</span></button>`;
+  }).join('');
+  let tagButtonText;
+  if (!tagFilter.length) tagButtonText = 'Любой тег';
+  else if (tagFilter.length === 1) tagButtonText = `[${tagFilter[0]}]`;
+  else tagButtonText = `${tagFilter.length} ${plural(tagFilter.length, 'тег', 'тега', 'тегов')}`;
+  const tagButtonTitle = tagFilter.length
+    ? `Выбрано: ${tagFilter.map((tag) => `[${tag}]`).join(', ')}`
+    : 'Теги не выбраны — показать все';
+  const tagPanel = availableTags.length
+    ? availableTags.map((tag, index) => {
+        const on = tagFilter.includes(tag);
+        return `<label class="inv-multi-opt"><input type="checkbox" id="usageTag${index}" data-usage-tag="${esc(tag)}" data-usage-focus="tag-${index}"${on ? ' checked' : ''}><span>[${esc(tag)}]</span></label>`;
+      }).join('')
+    : '<span class="where-meta">Нет тегов.</span>';
+  const tagsHTML = availableTags.length
+    ? `<div class="inv-multi usage-tags${stateNow.tagsOpen ? ' open' : ''}${tagFilter.length ? ' has-sel' : ''}">
+        <button class="inv-filter inv-multi-btn" type="button" data-usage-tag-toggle data-usage-focus="tag-toggle" aria-haspopup="true" aria-expanded="${stateNow.tagsOpen ? 'true' : 'false'}" title="${esc(tagButtonTitle)}">
+          <span class="inv-filter-label">Теги:</span>
+          <span class="inv-multi-value">${esc(tagButtonText)}</span>
+          <span class="inv-multi-caret" aria-hidden="true">▾</span>
+        </button>
+        <div class="inv-multi-panel"${stateNow.tagsOpen ? '' : ' hidden'} role="group" aria-label="Фильтр по тегам">
+          <div class="inv-multi-head">
+            <span>Можно выбрать несколько</span>
+            <button class="inv-multi-clear" type="button" data-usage-tag-clear${tagFilter.length ? '' : ' disabled'}>Сбросить</button>
+          </div>
+          <div class="inv-multi-list">${tagPanel}</div>
+        </div>
+      </div>`
+    : '';
+  const hasFilters = rarityFilter.length > 0 || tagFilter.length > 0;
+
+  let notice = '';
+  if (loadingCatalog) {
+    notice = '<div class="usage-note">Загружаем каталог рецептов…</div>';
+  } else if (catalogError) {
+    notice = `<div class="usage-note warn">Каталог рецептов недоступен (${esc(catalogState.error)}). Показаны только рецепты из чек-листа.<button class="usage-retry" type="button" data-usage-reload>Повторить</button></div>`;
+  }
+
+  const metaParts = [
+    `${fmt(all.length)} ${plural(all.length, 'рецепт', 'рецепта', 'рецептов')}`,
+    `в чек-листе: ${fmt(inChecklistCount)}`
+  ];
+  if (filtered.length !== all.length) metaParts.push(`показано: ${fmt(filtered.length)}`);
+  if (loadingCatalog) metaParts.push('каталог загружается');
+
+  let listHTML;
+  if (!filtered.length) {
+    if (!all.length && loadingCatalog) {
+      listHTML = '<div class="usage-empty">Загружаем рецепты каталога…</div>';
+    } else if (!all.length) {
+      listHTML = '<div class="usage-empty">Этот ресурс пока не используется ни в одном рецепте.</div>';
+    } else {
+      listHTML = `<div class="usage-empty">Ничего не найдено по выбранным редкостям и тегам.${hasFilters ? '<br><button class="btn ghost small" type="button" data-usage-reset data-usage-focus="reset">Сбросить фильтры</button>' : ''}</div>`;
+    }
+  } else {
+    listHTML = `<div class="usage-list">${filtered.map(resourceUsageRowHTML).join('')}</div>`;
+  }
+
+  const catalogButton = catalogState.loaded
+    ? '<button class="btn ghost small" type="button" data-usage-catalog>Открыть в каталоге</button>'
+    : '';
+
+  return `<div class="modal-card usage-modal">
+    <div class="modal-head">
+      <h2>Где используется</h2>
+      <button class="icon-btn" type="button" data-close aria-label="Закрыть">✕</button>
+    </div>
+    <div class="modal-body">
+      <div class="usage-head">
+        <span class="cat-icon" style="--cat:${info.color}">${catIcon(target.cat)}</span>
+        <div class="usage-head-main">
+          <div class="usage-head-title">${esc(target.name)}${target.rarity ? ` ${rarityBadgeHTML(target.rarity)}` : ''}</div>
+          <div class="usage-head-meta">${esc(info.label)} · в инвентаре: <b>${fmt(have)}</b> шт.</div>
+        </div>
+      </div>
+      <div class="inv-filters usage-filters">
+        <div class="inv-chips" role="group" aria-label="Фильтр по редкости" title="Можно выбрать несколько редкостей">
+          <span class="inv-filter-label">Редкость:</span>
+          ${rarityChips}
+        </div>
+        ${tagsHTML}
+        <button class="btn ghost small" type="button" data-usage-reset data-usage-focus="reset"${hasFilters ? '' : ' disabled'} title="Сбросить фильтры">Сбросить</button>
+      </div>
+      <div class="usage-meta">${metaParts.map(esc).join(' · ')}</div>
+      ${notice}
+      ${listHTML}
+    </div>
+    <div class="modal-foot">
+      ${catalogButton}
+      <span class="spacer"></span>
+      <button class="btn ghost" type="button" data-close>Закрыть</button>
+    </div>
+  </div>`;
+}
+
+function renderUsageModal(options) {
+  if (!usageState || !modal.open) return;
+  const opts = options || {};
+  const body = modal.querySelector('.modal-body');
+  const scroll = opts.keepScroll && body ? body.scrollTop : 0;
+  let focusKey = opts.focusKey || '';
+  if (!focusKey) {
+    const active = document.activeElement;
+    if (active && modal.contains(active) && active.dataset) focusKey = active.dataset.usageFocus || '';
+  }
+  modal.innerHTML = usageModalHTML();
+  const nextBody = modal.querySelector('.modal-body');
+  if (nextBody && opts.keepScroll) nextBody.scrollTop = scroll;
+  if (focusKey) {
+    const target = Array.prototype.slice.call(modal.querySelectorAll('[data-usage-focus]'))
+      .find((el) => el.dataset.usageFocus === focusKey);
+    if (target) {
+      try { target.focus({ preventScroll: true }); } catch (err) { target.focus(); }
+    }
+  }
+}
+
+function loadUsageCatalog(key) {
+  if (!usageState) return;
+  usageState.loading = true;
+  const done = () => {
+    if (!usageState || usageState.target.key !== key) return;
+    usageState.loading = false;
+    if (modal.open) renderUsageModal({ keepScroll: true });
+  };
+  loadCatalog().then(done).catch(done);
+}
+
+function openResourceUsage(key) {
+  const entry = inventoryEntries(countedRecipes()).find((item) => item.key === key);
+  if (!entry) return;
+  usageState = {
+    target: entry,
+    rarityFilter: [],
+    tagFilter: [],
+    tagsOpen: false,
+    loading: !catalogState.loaded
+  };
+  openModal(usageModalHTML());
+  if (!catalogState.loaded) loadUsageCatalog(entry.key);
+}
+
 function inventoryEntryHTML(entry, activeLocations) {
   const iconCat = INVENTORY_ACTIVITY_ICONS[entry.activity] || 'Other';
   const info = catInfo(iconCat);
@@ -1054,10 +1314,11 @@ function inventoryEntryHTML(entry, activeLocations) {
   const nums = need === 0
     ? `<b>${fmt(have)}</b> в запасе`
     : `<b>${fmt(have)}</b> / ${fmt(need)}`;
+  const usageTitle = `Где используется ресурс «${entry.name}»`;
   return `<div class="inv-row${done ? ' done' : ''}" data-key="${esc(entry.key)}" data-need="${need}">
-    <span class="cat-icon" style="--cat:${info.color}" title="${esc(entry.activity)}">${catIcon(iconCat)}</span>
+    <button class="cat-icon inv-res-open" type="button" style="--cat:${info.color}" data-inv-resource="${esc(entry.key)}" title="${esc(usageTitle)}" aria-label="${esc(usageTitle)}">${catIcon(iconCat)}</button>
     <div class="inv-main">
-      <div class="inv-name">${esc(entry.name)}${entry.rarity ? ` ${rarityBadgeHTML(entry.rarity)}` : ''}</div>
+      <div class="inv-name"><button class="inv-name-btn" type="button" data-inv-resource="${esc(entry.key)}" title="${esc(usageTitle)}">${esc(entry.name)}</button>${entry.rarity ? ` ${rarityBadgeHTML(entry.rarity)}` : ''}</div>
       <div class="inv-where"><span class="inv-where-label">Где искать:</span> ${where}</div>
       <div class="inv-stats">${stats.join('')}</div>
       <div class="inv-sub">${esc(inventoryStatusText(need, have))}</div>
@@ -1461,7 +1722,8 @@ function addCatalogToChecklist(recipes) {
     syncAllFromInventory();
     saveState();
     renderList();
-    renderCatalog();
+    if (state.view === 'catalog') renderCatalog();
+    else if (state.view === 'inventory') renderInventory();
   }
   return added;
 }
@@ -3080,8 +3342,95 @@ function openModal(html, setup) {
   if (typeof setup === 'function') setup();
 }
 
-modal.addEventListener('close', () => { modal.innerHTML = ''; });
+modal.addEventListener('close', () => {
+  if (modal.open) return;
+  modal.innerHTML = '';
+  usageState = null;
+});
+modal.addEventListener('change', (event) => {
+  if (event.target.matches('[data-usage-tag]') && usageState) {
+    const tag = event.target.dataset.usageTag || '';
+    const allowed = resourceUsageTags(resourceUsageList(usageState.target));
+    if (allowed.includes(tag)) {
+      const current = (usageState.tagFilter || []).filter((item) => allowed.includes(item));
+      usageState.tagFilter = toggleFilterList(current, tag, allowed);
+      usageState.tagsOpen = true;
+      renderUsageModal({ keepScroll: true, focusKey: event.target.dataset.usageFocus || '' });
+    }
+  }
+});
 modal.addEventListener('click', (event) => {
+  if (usageState) {
+    const usageRarity = event.target.closest('[data-usage-rarity]');
+    if (usageRarity) {
+      const code = usageRarity.dataset.usageRarity || '';
+      const allowed = catalogRarityOrder();
+      if (allowed.includes(code)) {
+        usageState.rarityFilter = toggleFilterList(usageState.rarityFilter, code, allowed);
+        renderUsageModal({ keepScroll: true, focusKey: usageRarity.dataset.usageFocus || '' });
+      }
+      return;
+    }
+    const usageTagToggle = event.target.closest('[data-usage-tag-toggle]');
+    if (usageTagToggle) {
+      usageState.tagsOpen = !usageState.tagsOpen;
+      renderUsageModal({ keepScroll: true, focusKey: 'tag-toggle' });
+      return;
+    }
+    const usageTagClear = event.target.closest('[data-usage-tag-clear]');
+    if (usageTagClear) {
+      usageState.tagFilter = [];
+      usageState.tagsOpen = true;
+      renderUsageModal({ keepScroll: true, focusKey: 'tag-toggle' });
+      return;
+    }
+    const usageReset = event.target.closest('[data-usage-reset]');
+    if (usageReset) {
+      usageState.rarityFilter = [];
+      usageState.tagFilter = [];
+      usageState.tagsOpen = false;
+      renderUsageModal({ keepScroll: true, focusKey: 'reset' });
+      return;
+    }
+    const usageOpen = event.target.closest('[data-usage-open]');
+    if (usageOpen) {
+      const id = usageOpen.dataset.usageOpen || '';
+      modal.close();
+      if (id) selectRecipe(id);
+      return;
+    }
+    const usageAdd = event.target.closest('[data-usage-add]');
+    if (usageAdd) {
+      const recipe = catalogState.byKey.get(usageAdd.dataset.usageAdd || '');
+      if (recipe && addCatalogToChecklist([recipe])) renderUsageModal({ keepScroll: true });
+      return;
+    }
+    const usageReload = event.target.closest('[data-usage-reload]');
+    if (usageReload) {
+      const key = usageState.target.key;
+      catalogState.error = '';
+      catalogState.loaded = false;
+      catalogState.loadPromise = null;
+      usageState.loading = true;
+      renderUsageModal({ keepScroll: true });
+      loadUsageCatalog(key);
+      return;
+    }
+    const usageCatalog = event.target.closest('[data-usage-catalog]');
+    if (usageCatalog) {
+      const target = usageState.target;
+      const query = (splitName(target.name).base || target.name || '').trim();
+      modal.close();
+      state.catalogQuery = query;
+      state.catalogRarity = target.rarity && catalogRarityOrder().includes(target.rarity) ? [target.rarity] : [];
+      state.catalogTags = [];
+      catalogTagsOpen = false;
+      catalogLimit = CATALOG_PAGE;
+      saveState();
+      setView('catalog');
+      return;
+    }
+  }
   const mapLocOpen = event.target.closest('[data-maploc-open]');
   if (mapLocOpen) {
     openMapLocation(mapLocOpen.dataset.maplocOpen);
@@ -4047,6 +4396,12 @@ listEl.addEventListener('drop', (event) => {
 listEl.addEventListener('dragend', clearDragState);
 
 detail.addEventListener('click', (event) => {
+  const invResourceEl = event.target.closest('[data-inv-resource]');
+  if (invResourceEl) {
+    openResourceUsage(invResourceEl.dataset.invResource || '');
+    return;
+  }
+
   const mapLocEl = event.target.closest('[data-map-loc]');
   if (mapLocEl) {
     if (state.mapRouteMode) mapRouteAddHex(mapLocEl.dataset.mapLoc);
