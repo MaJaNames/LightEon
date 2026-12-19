@@ -1073,11 +1073,25 @@ dialog.modal::backdrop { background: rgba(20, 17, 12, .5); backdrop-filter: blur
   background: var(--bg-elev); overflow: hidden;
 }
 .usage-item {
-  display: grid; grid-template-columns: minmax(0, 1fr) auto auto;
+  display: grid; grid-template-columns: minmax(0, 1fr) auto;
   gap: 8px 10px; align-items: center; padding: 9px 11px;
 }
 .usage-item + .usage-item { border-top: 1px dashed var(--line); }
 .usage-item:hover { background: color-mix(in srgb, var(--accent-soft) 30%, transparent); }
+.usage-item.open { background: color-mix(in srgb, var(--accent-soft) 18%, transparent); }
+.usage-toggle {
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 8px; align-items: center; min-width: 0;
+  padding: 0; border: 0; background: none; color: inherit;
+  font: inherit; text-align: left; cursor: pointer;
+}
+.usage-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 4px; }
+.usage-caret {
+  display: inline-block; color: var(--muted); font-size: 11px; line-height: 1;
+  transition: transform .15s;
+}
+.usage-item.open .usage-caret { transform: rotate(180deg); }
+.usage-toggle:hover .usage-title { color: var(--accent-ink); text-decoration: underline; text-underline-offset: 2px; }
 .usage-item-main { min-width: 0; }
 .usage-item-top { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; }
 .usage-num { color: var(--muted); font: 700 10.5px/1.3 ui-monospace, Consolas, monospace; white-space: nowrap; }
@@ -1085,6 +1099,21 @@ dialog.modal::backdrop { background: rgba(20, 17, 12, .5); backdrop-filter: blur
 .usage-need { color: var(--accent-ink); font: 700 11px ui-monospace, Consolas, monospace; white-space: nowrap; }
 .usage-action { display: flex; align-items: center; justify-content: flex-end; gap: 6px; }
 .usage-in { color: var(--good); font-size: 10.5px; font-weight: 600; white-space: nowrap; }
+.usage-details {
+  grid-column: 1 / -1; margin-top: 1px; padding-top: 8px;
+  border-top: 1px dashed var(--line);
+}
+.usage-details-label {
+  margin-bottom: 5px; color: var(--muted);
+  font-size: 10px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase;
+}
+.usage-items { display: flex; flex-wrap: wrap; gap: 5px; }
+.usage-match {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+}
+.usage-match .catalog-item-need { color: var(--accent-ink); }
 .usage-empty { padding: 22px 14px; text-align: center; color: var(--muted); font-size: 12.5px; line-height: 1.55; }
 .usage-empty .btn { margin-top: 10px; }
 .paste-area {
@@ -1226,7 +1255,6 @@ label.field input:focus, label.field select:focus, .edit-row input:focus, .edit-
   .catalog-head .sum-controls .btn { flex: 1 1 100%; justify-content: center; }
   .catalog-add { flex: 1 1 100%; justify-content: center; }
   .catalog-item { padding: 5px 9px; font-size: 12px; }
-  .usage-item { grid-template-columns: minmax(0, 1fr) auto; }
   .usage-action { grid-column: 1 / -1; justify-content: flex-end; }
   .usage-tags { flex: 1 1 100%; }
   .usage-filters .btn { flex: 1 1 auto; }

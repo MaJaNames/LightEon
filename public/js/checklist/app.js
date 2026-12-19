@@ -1063,6 +1063,8 @@ function resourceUsageList(target) {
         title: recipe.title,
         type: recipe.type,
         rarity: recipe.rarity,
+        items: recipe.items,
+        ether: recipe.ether,
         need,
         checklistId: inChecklist ? inChecklist.id : ''
       });
@@ -1080,6 +1082,8 @@ function resourceUsageList(target) {
       title: recipe.title,
       type: recipe.type,
       rarity: recipe.rarity || itemRarity(matches[0]),
+      items: recipe.items || [],
+      ether: recipe.ether,
       need,
       checklistId: recipe.id
     });
@@ -1095,27 +1099,58 @@ function resourceUsageTags(list) {
   return [...set].sort((a, b) => a.localeCompare(b, 'en'));
 }
 
+function usageRecipeDetailsHTML(recipe) {
+  const items = Array.isArray(recipe.items) ? recipe.items : [];
+  const ether = Math.max(0, Math.floor(Number(recipe.ether) || 0));
+  const chips = items.map((item) => {
+    const info = catInfo(item.cat);
+    const rarity = itemRarity(item);
+    const match = usageState && recipeItemMatchesResource(item, usageState.target);
+    return `<span class="catalog-item${match ? ' usage-match' : ''}"${match ? ` title="Искомый ресурс"` : ''}>
+      <span class="catalog-item-cat" style="--cat:${info.color}">${catIcon(item.cat)}</span>
+      <span class="catalog-item-name">${esc(item.name)}</span>
+      ${rarity ? rarityBadgeHTML(rarity) : ''}
+      <b class="catalog-item-need">×${fmt(item.need)}</b>
+    </span>`;
+  }).join('');
+  const etherHTML = ether > 0
+    ? `<span class="catalog-item"><span class="catalog-item-name">Эфир</span><b class="catalog-item-need">×${fmt(ether)}</b></span>`
+    : '';
+  const content = chips || etherHTML
+    ? `${chips}${etherHTML}`
+    : '<span class="catalog-item catalog-item-empty">Без ингредиентов</span>';
+  return `<div class="usage-details">
+    <div class="usage-details-label">Состав рецепта</div>
+    <div class="usage-items">${content}</div>
+  </div>`;
+}
+
 function resourceUsageRowHTML(recipe) {
   const inChecklist = !!recipe.checklistId;
+  const expanded = !!(usageState && usageState.expanded && usageState.expanded.has(recipe.key));
   const action = inChecklist
     ? `<button class="btn ghost small" type="button" data-usage-open="${esc(recipe.checklistId)}">Открыть</button>`
     : (recipe.catalogKey
       ? `<button class="btn primary small" type="button" data-usage-add="${esc(recipe.catalogKey)}">＋ В чек-лист</button>`
       : '');
-  return `<div class="usage-item">
-    <div class="usage-item-main">
-      <div class="usage-item-top">
-        ${recipe.rarity ? rarityBadgeHTML(recipe.rarity) : ''}
-        <span class="usage-num">№${esc(recipe.num)}</span>
-        ${recipe.type ? `<span class="catalog-tag">[${esc(recipe.type)}]</span>` : ''}
-        <span class="usage-title">${esc(recipe.title)}</span>
-      </div>
-    </div>
-    <span class="usage-need" title="Сколько нужно на один рецепт">×${fmt(recipe.need)}</span>
+  return `<div class="usage-item${expanded ? ' open' : ''}">
+    <button class="usage-toggle" type="button" data-usage-expand="${esc(recipe.key)}" data-usage-focus="recipe-${esc(recipe.key)}" aria-expanded="${expanded ? 'true' : 'false'}" title="Показать или скрыть состав рецепта">
+      <span class="usage-caret" aria-hidden="true">▾</span>
+      <span class="usage-item-main">
+        <span class="usage-item-top">
+          ${recipe.rarity ? rarityBadgeHTML(recipe.rarity) : ''}
+          <span class="usage-num">№${esc(recipe.num)}</span>
+          ${recipe.type ? `<span class="catalog-tag">[${esc(recipe.type)}]</span>` : ''}
+          <span class="usage-title">${esc(recipe.title)}</span>
+        </span>
+      </span>
+      <span class="usage-need" title="Сколько нужно на один рецепт">×${fmt(recipe.need)}</span>
+    </button>
     <div class="usage-action">
       ${inChecklist ? '<span class="usage-in">✓ в чек-листе</span>' : ''}
       ${action}
     </div>
+    ${expanded ? usageRecipeDetailsHTML(recipe) : ''}
   </div>`;
 }
 
@@ -1279,6 +1314,7 @@ function openResourceUsage(key) {
     rarityFilter: [],
     tagFilter: [],
     tagsOpen: false,
+    expanded: new Set(),
     loading: !catalogState.loaded
   };
   openModal(usageModalHTML());
@@ -3390,6 +3426,16 @@ modal.addEventListener('click', (event) => {
       usageState.tagFilter = [];
       usageState.tagsOpen = false;
       renderUsageModal({ keepScroll: true, focusKey: 'reset' });
+      return;
+    }
+    const usageExpand = event.target.closest('[data-usage-expand]');
+    if (usageExpand) {
+      const key = usageExpand.dataset.usageExpand || '';
+      if (key) {
+        if (usageState.expanded.has(key)) usageState.expanded.delete(key);
+        else usageState.expanded.add(key);
+        renderUsageModal({ keepScroll: true, focusKey: usageExpand.dataset.usageFocus || '' });
+      }
       return;
     }
     const usageOpen = event.target.closest('[data-usage-open]');
