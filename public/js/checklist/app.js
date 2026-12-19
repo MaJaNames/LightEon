@@ -106,14 +106,46 @@ function selectedRecipe() {
   return state.recipes.find((recipe) => recipe.id === state.selectedId) || null;
 }
 
+function searchTerms(query) {
+  return String(query || '').toLowerCase().replace(/ё/g, 'е').split(/\s+/).filter(Boolean);
+}
+
+function textMatchesTerms(text, terms) {
+  if (!terms.length) return true;
+  const haystack = String(text == null ? '' : text).toLowerCase().replace(/ё/g, 'е');
+  return terms.every((term) => haystack.includes(term));
+}
+
+function highlightText(text, query) {
+  const terms = searchTerms(query);
+  if (!terms.length) return esc(text);
+  const pattern = terms
+    .slice()
+    .sort((a, b) => b.length - a.length)
+    .map((term) => term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/[её]/g, '[её]'))
+    .join('|');
+  if (!pattern) return esc(text);
+  let re;
+  try {
+    re = new RegExp(`(${pattern})`, 'gi');
+  } catch (err) {
+    return esc(text);
+  }
+  return String(text == null ? '' : text).split(re).map((part, index) => (
+    index % 2 ? `<mark>${esc(part)}</mark>` : esc(part)
+  )).join('');
+}
+
 function matchesQuery(recipe, query) {
+  const terms = searchTerms(query);
+  if (!terms.length) return true;
   const haystack = [
     'рецепт', recipe.num, recipe.title, recipe.type, recipe.rarity,
     ...recipe.items.map((item) => item.name),
     ...recipe.items.map((item) => catInfo(item.cat).label),
     ...recipe.items.map((item) => rarityLabel(itemRarity(item)))
-  ].join(' ').toLowerCase();
-  return haystack.includes(query);
+  ].join(' ');
+  return textMatchesTerms(haystack, terms);
 }
 
 function visibleRecipes() {
@@ -234,7 +266,7 @@ function renderList() {
       <button class="ri${active ? ' active' : ''}${s.ready ? ' ready' : ''}${recipe.excluded ? ' excluded' : ''}" type="button" data-id="${esc(recipe.id)}"${deleteMode ? ' title="Нажмите, чтобы удалить рецепт"' : ''}>
         <span class="ri-drag" aria-hidden="true" title="Перетащить">⋮⋮</span>
         <span class="ri-main">
-          <span class="ri-title">${excludedMark}${sumMark}${esc(recipe.title)}</span>
+          <span class="ri-title">${excludedMark}${sumMark}${highlightText(recipe.title, state.query)}</span>
           <span class="ri-meta">${meta}${craftMark}<span>${s.ready ? '· ✓ готов' : `· ${fmt(s.got)} / ${fmt(s.total)}`}</span></span>
           <span class="ri-bar"><i style="width:${s.pct}%"></i></span>
         </span>
@@ -651,16 +683,16 @@ function summaryEmptyHTML(title, text, actions) {
 
 function filterSummaryEntries(entries, query, hideDone) {
   let list = entries;
-  const q = String(query || '').trim().toLowerCase();
-  if (q) {
+  const terms = searchTerms(query);
+  if (terms.length) {
     list = list.filter((entry) => {
       const hay = [
         entry.name,
         catInfo(entry.cat).label,
         rarityLabel(entry.rarity),
         ...entry.recipes.map((part) => `${part.recipe.num} ${part.recipe.title}`)
-      ].join(' ').toLowerCase();
-      return hay.includes(q);
+      ].join(' ');
+      return textMatchesTerms(hay, terms);
     });
   }
   if (hideDone) list = list.filter((entry) => entry.need > 0 && entry.got < entry.need);
@@ -913,7 +945,7 @@ function invRarityOrder() {
 }
 
 function filterInventoryEntries(entries) {
-  const query = state.invQuery.trim().toLowerCase();
+  const terms = searchTerms(state.invQuery);
   const activity = state.invActivity;
   const rarities = state.invRarity;
   const locations = state.invLocation;
@@ -925,7 +957,7 @@ function filterInventoryEntries(entries) {
       const have = invAmount(entry.key);
       if (!(entry.need > 0 && have < entry.need)) return false;
     }
-    if (query) {
+    if (terms.length) {
       const hay = [
         entry.name,
         entry.activity,
@@ -935,8 +967,8 @@ function filterInventoryEntries(entries) {
         entry.allLocations ? CK.ATLAS_ALL_LOCATIONS || 'Все локации' : '',
         ...entry.locations,
         ...entry.recipes.map((part) => `${part.recipe.num} ${part.recipe.title}`)
-      ].join(' ').toLowerCase();
-      if (!hay.includes(query)) return false;
+      ].join(' ');
+      if (!textMatchesTerms(hay, terms)) return false;
     }
     return true;
   });
@@ -1237,6 +1269,8 @@ function sortCatalogRecipes(list) {
 }
 
 function catalogMatchesQuery(recipe, query) {
+  const terms = searchTerms(query);
+  if (!terms.length) return true;
   const haystack = [
     'рецепт', recipe.num, recipe.title, recipe.type,
     recipe.type ? `[${recipe.type}]` : '',
@@ -1244,18 +1278,17 @@ function catalogMatchesQuery(recipe, query) {
     ...recipe.items.map((item) => item.name),
     ...recipe.items.map((item) => catInfo(item.cat).label),
     ...recipe.items.map((item) => rarityLabel(itemRarity(item)))
-  ].join(' ').toLowerCase();
-  return haystack.includes(query);
+  ].join(' ');
+  return textMatchesTerms(haystack, terms);
 }
 
 function filteredCatalogRecipes() {
-  const query = state.catalogQuery.trim().toLowerCase();
   const rarities = state.catalogRarity || [];
   const tags = state.catalogTags || [];
   return sortCatalogRecipes(catalogState.recipes.filter((recipe) => {
     if (rarities.length && !rarities.includes(recipe.rarity)) return false;
     if (tags.length && !tags.includes(recipe.type)) return false;
-    if (query && !catalogMatchesQuery(recipe, query)) return false;
+    if (!catalogMatchesQuery(recipe, state.catalogQuery)) return false;
     return true;
   }));
 }
@@ -1345,7 +1378,7 @@ function catalogRecipeCardHTML(recipe, existingKeys) {
     <div class="catalog-top">
       <span class="catalog-num">№${esc(recipe.num)}</span>
       ${recipe.type ? `<span class="catalog-tag">[${esc(recipe.type)}]</span>` : ''}
-      <span class="catalog-title">${esc(recipe.title)}</span>
+      <span class="catalog-title">${highlightText(recipe.title, state.catalogQuery)}</span>
       ${recipe.rarity ? rarityBadgeHTML(recipe.rarity) : ''}
       ${addBtn}
     </div>
@@ -1835,16 +1868,16 @@ function mapSvgHTML(selected, route) {
 function mapPickerState() {
   const selected = mapSelectedItems();
   const selectedMap = new Map(selected.map((item) => [item.key, item]));
-  const query = String(state.mapQuery || '').trim().toLowerCase();
+  const terms = searchTerms(state.mapQuery);
   const filtered = mapSelectableAtlas().filter((entry) => {
-    if (!query) return true;
+    if (!terms.length) return true;
     const tag = CK.resourceTagInfo ? CK.resourceTagInfo(entry) : null;
     const haystack = [
       entry.name, entry.activity, entry.rarity, entry.rarityWord, entry.chance,
       tag ? tag.label : '', entry.cat ? `[${entry.cat}]` : '',
       (entry.locations || []).join(' ')
-    ].join(' ').toLowerCase();
-    return haystack.includes(query);
+    ].join(' ');
+    return textMatchesTerms(haystack, terms);
   });
   const rank = new Map((CK.ATLAS_RARITY_ORDER || []).map((code, index) => [code, index]));
   const activityOrder = (CK.ATLAS_ACTIVITIES || []).slice();

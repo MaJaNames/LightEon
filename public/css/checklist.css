@@ -157,6 +157,11 @@ a { color: var(--accent-ink); }
   display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
   font-size: 13.5px; font-weight: 600; line-height: 1.25;
 }
+.ri-title mark, .catalog-title mark {
+  padding: 0 1px; border-radius: 3px;
+  background: color-mix(in srgb, var(--accent) 28%, transparent);
+  color: inherit;
+}
 .ri-meta { display: flex; gap: 6px; align-items: center; margin-top: 2px; font-size: 10.5px; color: var(--muted); }
 .ri-type { text-transform: uppercase; letter-spacing: .05em; }
 .ri-craft {
