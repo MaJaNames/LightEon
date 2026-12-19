@@ -37,6 +37,7 @@ let invLocOpen = false;
 let catalogTagsOpen = false;
 let catalogComposing = false;
 let catalogLimit = 60;
+let catalogObserver = null;
 const CATALOG_PAGE = 60;
 let mapComposing = false;
 let mapZoom = 1;
@@ -596,6 +597,7 @@ function updateViewUI() {
 }
 
 function renderCurrent() {
+  if (state.view !== 'catalog') teardownCatalogObserver();
   if (state.view === 'summary') renderSummary();
   else if (state.view === 'inventory') renderInventory();
   else if (state.view === 'map') renderMap();
@@ -1480,7 +1482,34 @@ function addCatalogToChecklist(recipes) {
   return added;
 }
 
+function teardownCatalogObserver() {
+  if (catalogObserver) {
+    catalogObserver.disconnect();
+    catalogObserver = null;
+  }
+}
+
+function observeCatalogSentinel() {
+  teardownCatalogObserver();
+  if (state.view !== 'catalog' || typeof IntersectionObserver !== 'function') return;
+  const sentinel = detail.querySelector('[data-catalog-sentinel]');
+  if (!sentinel) return;
+  catalogObserver = new IntersectionObserver((entries) => {
+    if (state.view !== 'catalog') return;
+    if (!entries.some((entry) => entry.isIntersecting)) return;
+    const found = filteredCatalogRecipes();
+    if (catalogLimit >= found.length) {
+      teardownCatalogObserver();
+      return;
+    }
+    catalogLimit += CATALOG_PAGE;
+    renderCatalog();
+  }, { rootMargin: '600px 0px' });
+  catalogObserver.observe(sentinel);
+}
+
 function renderCatalog() {
+  teardownCatalogObserver();
   const active = document.activeElement;
   const activeInside = !!(active && detail.contains(active));
   const activeId = activeInside && active.id ? active.id : '';
@@ -1598,11 +1627,16 @@ function renderCatalog() {
     body = groups.map((group) => catalogGroupHTML(group.rarity, group.recipes, existingKeys)).join('');
     if (visible.length < found.length) {
       const rest = found.length - visible.length;
-      body += `<div class="catalog-more"><button class="btn ghost" type="button" data-act="catalogmore">Показать ещё ${fmt(Math.min(CATALOG_PAGE, rest))}</button></div>`;
+      if (typeof IntersectionObserver === 'function') {
+        body += '<div class="catalog-more" data-catalog-sentinel aria-hidden="true"><span class="catalog-more-hint">Загружаем ещё…</span></div>';
+      } else {
+        body += `<div class="catalog-more"><button class="btn ghost" type="button" data-act="catalogmore">Показать ещё ${fmt(Math.min(CATALOG_PAGE, rest))}</button></div>`;
+      }
     }
   }
 
   detail.innerHTML = header + body;
+  observeCatalogSentinel();
 
   if (focusKey) {
     const target = Array.prototype.slice.call(detail.querySelectorAll('[data-catalog-focus]'))

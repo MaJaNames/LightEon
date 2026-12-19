@@ -722,6 +722,7 @@ button.catalog-item:focus-visible {
 .catalog-item .res-rarity { min-width: 16px; height: 16px; padding: 0 4px; font-size: 9px; }
 .catalog-item-empty { color: var(--muted); }
 .catalog-more { display: flex; justify-content: center; margin-top: 16px; }
+.catalog-more-hint { color: var(--muted); font-size: 12px; }
 
 .sum-empty {
   padding: 44px 22px; text-align: center;
