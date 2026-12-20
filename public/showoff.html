@@ -401,7 +401,13 @@
       bodyHeight = Math.max(bodyHeight, cy - bodyTop);
     });
 
-    return { blocks: blocks, width: width, height: Math.ceil(bodyTop + bodyHeight + PAD_Y), columns: columns.length };
+    return {
+      blocks: blocks,
+      width: width,
+      height: Math.ceil(bodyTop + bodyHeight + PAD_Y),
+      columns: columns.length,
+      colWidth: columns.length > 1 ? Math.ceil(colWidth) : 0
+    };
   }
 
   function buildLayout(parsed, prefCols) {
@@ -459,19 +465,9 @@
     return canvasBlob(canvas, 'image/png');
   }
 
-  function previewColumns(parsed, prefCols) {
-    if (prefCols && prefCols !== 'auto') return Math.max(1, Math.min(MAX_COLS, parseInt(prefCols, 10) || 1));
-    var h = 0;
-    parsed.blocks.forEach(function (b) {
-      h += b.type === 'item' ? 27 : (b.type === 'title' ? 40 : 24);
-    });
-    return autoColumnCount(h);
-  }
-
-  var lastParsed = null;
+  var PV_COL_GAP = 26;
 
   function renderPreview(parsed) {
-    lastParsed = parsed;
     var preview = $('#preview');
     var stat = $('#stat');
     if (!parsed.lines) {
@@ -479,18 +475,20 @@
       stat.textContent = '';
       return;
     }
-    var cols = previewColumns(parsed, colsSel.value);
-    var avail = preview.clientWidth || 720;
-    var fit = Math.max(1, Math.floor((avail - 8) / 230));
-    var shown = Math.max(1, Math.min(cols, fit));
+    // Раскладка предпросмотра считается тем же расчётом, что и картинка,
+    // поэтому число столбцов и их ширина совпадают с итоговым изображением.
+    var plan = buildLayout(parsed, colsSel.value);
+    var shown = plan.columns;
+    var colsWidth = plan.colWidth ? plan.colWidth * shown + PV_COL_GAP * (shown - 1) : 0;
+    var listOpen = shown > 1
+      ? '<ul class="pv-list pv-cols" style="column-count:' + shown + ';width:' + colsWidth + 'px">'
+      : '<ul class="pv-list">';
     var html = [];
     var inList = false;
     parsed.blocks.forEach(function (b) {
       if (b.type === 'item') {
         if (!inList) {
-          html.push(shown > 1
-            ? '<ul class="pv-list pv-cols" style="column-count:' + shown + '">'
-            : '<ul class="pv-list">');
+          html.push(listOpen);
           inList = true;
         }
         var catCol = catColor(b.cat);
@@ -545,10 +543,6 @@
 
   sourceText.addEventListener('input', function () {
     renderPreview(parseText(sourceText.value));
-  });
-
-  window.addEventListener('resize', function () {
-    renderPreview(lastParsed || parseText(sourceText.value));
   });
 
   clearBtn.addEventListener('click', function () {
