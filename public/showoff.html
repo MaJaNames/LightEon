@@ -123,8 +123,8 @@
       <button class="btn small" id="copyBtn" type="button" title="Скопировать картинку в буфер обмена">Копировать</button>
       <button class="btn small" id="clearBtn" type="button">Очистить</button>
       <label class="cols" for="colsSel">Столбцы
-        <select id="colsSel" title="На сколько столбцов разбить список по ширине (Авто — 1 или 2)">
-          <option value="auto">Авто (до 2)</option>
+        <select id="colsSel" title="На сколько столбцов разбить список по ширине">
+          <option value="auto">Авто</option>
           <option value="1">1</option>
           <option value="2">2</option>
           <option value="3">3</option>
@@ -299,10 +299,7 @@
   var COL_GAP = 34;
   var COL_TARGET_H = 900;
   var MAX_COLS = 4;
-  // Авто-режим добавляет максимум второй столбец: 3–4 столбца делают картинку
-  // слишком широкой и мелкой при показе в Discord, поэтому только по выбору вручную.
-  var MAX_AUTO_COLS = 2;
-  var MAX_WIDTH = 1200;
+  var MAX_WIDTH = 1500;
 
   var LINE_STYLES = {
     title: { size: 21, weight: 700, color: INK, baseline: 21, advance: 40 },
@@ -347,7 +344,7 @@
   }
 
   function autoColumnCount(height) {
-    return Math.min(MAX_AUTO_COLS, Math.max(1, Math.ceil(height / COL_TARGET_H)));
+    return Math.min(MAX_COLS, Math.max(1, Math.ceil(height / COL_TARGET_H)));
   }
 
   function splitColumns(lines, cols) {
