@@ -59,6 +59,12 @@
   .btn.primary:hover { filter: brightness(1.06); color: #fff; }
   .btn.small { padding: 5px 10px; font-size: 12px; line-height: 1.25; }
   .btn:disabled { opacity: .5; cursor: default; }
+  .cols { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: 11.5px; }
+  .cols select {
+    padding: 4px 6px; border: 1px solid var(--line); border-radius: 7px;
+    background: var(--bg-elev); color: var(--ink); font: inherit; font-size: 12px; cursor: pointer;
+  }
+  .cols select:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
   .stat { margin-left: auto; color: var(--muted); font-size: 11.5px; }
   .preview-head {
     display: flex; flex-wrap: wrap; gap: 8px; align-items: baseline; justify-content: space-between;
@@ -75,6 +81,8 @@
   .pv-sub { margin: 0 0 4px; font-size: 13.5px; font-weight: 600; color: #c7ccd1; }
   .pv-text { margin: 0 0 2px; font-size: 13.5px; color: #d5d9dd; }
   .pv-list { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 2px; }
+  .pv-list.pv-cols { display: block; column-gap: 26px; }
+  .pv-list.pv-cols .pv-item { break-inside: avoid; -webkit-column-break-inside: avoid; }
   .pv-item { display: flex; flex-wrap: wrap; align-items: baseline; gap: 5px; padding: 1px 0; font-size: 13.5px; }
   .pv-num, .pv-src { color: #9aa0a6; }
   .pv-cat, .pv-rar { font-weight: 700; }
@@ -103,7 +111,7 @@
 <main class="page">
   <section>
     <h1>Содержимое сундуков</h1>
-    <p class="lead">Вставьте текст со списком (можно 100+ строк) — страница построит список и соберёт его в одну картинку для Discord.</p>
+    <p class="lead">Вставьте текст со списком (можно 100+ строк) — страница построит список и соберёт его в одну картинку для Discord. Длинный список можно разбить на несколько столбцов по ширине.</p>
   </section>
 
   <section class="card">
@@ -113,6 +121,15 @@
       <button class="btn primary small" id="downloadBtn" type="button" title="Собрать список в одно изображение (WebP, при необходимости PNG)">Скачать картинку</button>
       <button class="btn small" id="copyBtn" type="button" title="Скопировать картинку в буфер обмена">Копировать</button>
       <button class="btn small" id="clearBtn" type="button">Очистить</button>
+      <label class="cols" for="colsSel">Столбцы
+        <select id="colsSel" title="На сколько столбцов разбить список по ширине">
+          <option value="auto">Авто</option>
+          <option value="1">1</option>
+          <option value="2">2</option>
+          <option value="3">3</option>
+          <option value="4">4</option>
+        </select>
+      </label>
       <span class="stat" id="stat"></span>
     </div>
   </section>
@@ -227,29 +244,22 @@
     return { segs: out, width: width };
   }
 
-  function buildLayout(parsed) {
-    var measure = document.createElement('canvas').getContext('2d');
-    var blocks = [];
-    var maxWidth = 0;
-    var y = PAD_Y;
+  var COL_GAP = 34;
+  var COL_TARGET_H = 900;
+  var MAX_COLS = 4;
+  var MAX_WIDTH = 1500;
 
+  var LINE_STYLES = {
+    title: { size: 21, weight: 700, color: INK, baseline: 21, advance: 40 },
+    sub: { size: 14, weight: 600, color: SUB, baseline: 16, advance: 24 },
+    text: { size: 14, weight: 400, color: TEXT, baseline: 16, advance: 24 }
+  };
+
+  function buildLines(parsed) {
+    var measure = document.createElement('canvas').getContext('2d');
+    var lines = [];
     parsed.blocks.forEach(function (b) {
-      if (b.type === 'title') {
-        var t = measureSegments(measure, [{ text: b.text, color: INK, weight: 700, size: 21 }], 21);
-        blocks.push({ segs: t.segs, x: PAD_X, y: y + 21 });
-        y += 32 + 8;
-        maxWidth = Math.max(maxWidth, t.width);
-      } else if (b.type === 'sub') {
-        var s = measureSegments(measure, [{ text: b.text, color: SUB, weight: 600, size: 14 }], 14);
-        blocks.push({ segs: s.segs, x: PAD_X, y: y + 16 });
-        y += 24;
-        maxWidth = Math.max(maxWidth, s.width);
-      } else if (b.type === 'text') {
-        var p = measureSegments(measure, [{ text: b.text, color: TEXT, weight: 400, size: 14 }], 14);
-        blocks.push({ segs: p.segs, x: PAD_X, y: y + 16 });
-        y += 24;
-        maxWidth = Math.max(maxWidth, p.width);
-      } else if (b.type === 'item') {
+      if (b.type === 'item') {
         var catColor = CAT_COLORS[b.cat] || '#c7ccd1';
         var rarColor = RARITY_COLORS[b.rarity] || '#c7ccd1';
         var segsIn = [];
@@ -264,17 +274,100 @@
         segsIn.push({ text: '] ', color: BRACKET });
         segsIn.push({ text: 'x' + b.amount, color: INK, weight: 600 });
         var row = measureSegments(measure, segsIn, 14.5);
-        blocks.push({ segs: row.segs, x: PAD_X, y: y + 18 });
-        y += 27;
-        maxWidth = Math.max(maxWidth, row.width);
+        lines.push({ kind: 'item', segs: row.segs, width: row.width, baseline: 18, advance: 27 });
+        return;
       }
+      var style = LINE_STYLES[b.type] || LINE_STYLES.text;
+      var seg = measureSegments(measure, [{ text: b.text, color: style.color, weight: style.weight, size: style.size }], style.size);
+      lines.push({ kind: b.type, segs: seg.segs, width: seg.width, baseline: style.baseline, advance: style.advance });
+    });
+    return lines;
+  }
+
+  function linesHeight(lines) {
+    var h = 0;
+    lines.forEach(function (l) { h += l.advance; });
+    return h;
+  }
+
+  function autoColumnCount(height) {
+    return Math.min(MAX_COLS, Math.max(1, Math.ceil(height / COL_TARGET_H)));
+  }
+
+  function splitColumns(lines, cols) {
+    if (cols <= 1) return [lines];
+    var total = linesHeight(lines);
+    var out = [];
+    var cur = [];
+    var height = 0;
+    lines.forEach(function (l) {
+      var limit = total * (out.length + 1) / cols;
+      if (cur.length && out.length < cols - 1 && height + l.advance > limit) {
+        out.push(cur);
+        cur = [];
+        height = 0;
+      }
+      cur.push(l);
+      height += l.advance;
+    });
+    if (cur.length) out.push(cur);
+    return out;
+  }
+
+  function makePlan(head, body, cols) {
+    var headWidth = 0;
+    head.forEach(function (l) { headWidth = Math.max(headWidth, l.width); });
+
+    var columns = splitColumns(body, cols);
+    var colWidth = 0;
+    columns.forEach(function (col) {
+      col.forEach(function (l) { colWidth = Math.max(colWidth, l.width); });
+    });
+    var colsWidth = colWidth * columns.length + COL_GAP * (columns.length - 1);
+    var width = Math.max(440, Math.ceil(Math.max(headWidth, colsWidth) + PAD_X * 2));
+
+    var blocks = [];
+    var y = PAD_Y;
+    head.forEach(function (l) {
+      blocks.push({ segs: l.segs, x: PAD_X, y: y + l.baseline });
+      y += l.advance;
+    });
+    if (head.length) y += 6;
+
+    var bodyTop = y;
+    var bodyHeight = 0;
+    columns.forEach(function (col, ci) {
+      var x = PAD_X + ci * (colWidth + COL_GAP);
+      var cy = bodyTop;
+      col.forEach(function (l) {
+        blocks.push({ segs: l.segs, x: x, y: cy + l.baseline });
+        cy += l.advance;
+      });
+      bodyHeight = Math.max(bodyHeight, cy - bodyTop);
     });
 
-    return {
-      blocks: blocks,
-      width: Math.max(440, Math.ceil(maxWidth + PAD_X * 2)),
-      height: Math.ceil(y + PAD_Y)
-    };
+    return { blocks: blocks, width: width, height: Math.ceil(bodyTop + bodyHeight + PAD_Y), columns: columns.length };
+  }
+
+  function buildLayout(parsed, prefCols) {
+    var lines = buildLines(parsed);
+    var head = [];
+    var i = 0;
+    while (i < lines.length && lines[i].kind !== 'item') { head.push(lines[i]); i++; }
+    var body = lines.slice(i);
+
+    var auto = !prefCols || prefCols === 'auto';
+    var cols = auto ? autoColumnCount(linesHeight(body)) : (parseInt(prefCols, 10) || 1);
+    cols = Math.max(1, Math.min(MAX_COLS, cols, Math.max(1, body.length)));
+
+    var plan = makePlan(head, body, cols);
+    if (auto) {
+      while (cols > 1 && plan.width > MAX_WIDTH) {
+        cols--;
+        plan = makePlan(head, body, cols);
+      }
+    }
+    return plan;
   }
 
   function renderCanvas(layout) {
@@ -311,7 +404,19 @@
     return canvasBlob(canvas, 'image/png');
   }
 
+  function previewColumns(parsed, prefCols) {
+    if (prefCols && prefCols !== 'auto') return Math.max(1, Math.min(MAX_COLS, parseInt(prefCols, 10) || 1));
+    var h = 0;
+    parsed.blocks.forEach(function (b) {
+      h += b.type === 'item' ? 27 : (b.type === 'title' ? 40 : 24);
+    });
+    return autoColumnCount(h);
+  }
+
+  var lastParsed = null;
+
   function renderPreview(parsed) {
+    lastParsed = parsed;
     var preview = $('#preview');
     var stat = $('#stat');
     if (!parsed.lines) {
@@ -319,11 +424,20 @@
       stat.textContent = '';
       return;
     }
+    var cols = previewColumns(parsed, colsSel.value);
+    var avail = preview.clientWidth || 720;
+    var fit = Math.max(1, Math.floor((avail - 8) / 230));
+    var shown = Math.max(1, Math.min(cols, fit));
     var html = [];
     var inList = false;
     parsed.blocks.forEach(function (b) {
       if (b.type === 'item') {
-        if (!inList) { html.push('<ul class="pv-list">'); inList = true; }
+        if (!inList) {
+          html.push(shown > 1
+            ? '<ul class="pv-list pv-cols" style="column-count:' + shown + '">'
+            : '<ul class="pv-list">');
+          inList = true;
+        }
         var catColor = CAT_COLORS[b.cat] || '#c7ccd1';
         var rarColor = RARITY_COLORS[b.rarity] || '#c7ccd1';
         html.push('<li class="pv-item">' +
@@ -343,7 +457,8 @@
     });
     if (inList) html.push('</ul>');
     preview.innerHTML = html.join('');
-    stat.textContent = 'Элементов: ' + parsed.items + ' · строк: ' + parsed.lines;
+    stat.textContent = 'Элементов: ' + parsed.items + ' · строк: ' + parsed.lines +
+      (shown > 1 ? ' · столбцов: ' + shown : '');
   }
 
   var toastTimer = null;
@@ -355,13 +470,29 @@
     toastTimer = setTimeout(function () { el.classList.remove('show'); }, 2400);
   }
 
+  var COLS_KEY = 'eon-showoff-cols-v1';
   var sourceText = $('#sourceText');
   var downloadBtn = $('#downloadBtn');
   var copyBtn = $('#copyBtn');
   var clearBtn = $('#clearBtn');
+  var colsSel = $('#colsSel');
+
+  try {
+    var savedCols = localStorage.getItem(COLS_KEY);
+    if (savedCols && colsSel.querySelector('option[value="' + savedCols + '"]')) colsSel.value = savedCols;
+  } catch (err) {}
+
+  colsSel.addEventListener('change', function () {
+    try { localStorage.setItem(COLS_KEY, colsSel.value); } catch (err) {}
+    renderPreview(parseText(sourceText.value));
+  });
 
   sourceText.addEventListener('input', function () {
     renderPreview(parseText(sourceText.value));
+  });
+
+  window.addEventListener('resize', function () {
+    renderPreview(lastParsed || parseText(sourceText.value));
   });
 
   clearBtn.addEventListener('click', function () {
@@ -373,7 +504,7 @@
   downloadBtn.addEventListener('click', async function () {
     var parsed = parseText(sourceText.value);
     if (!parsed.lines) { toast('Вставьте текст со списком'); return; }
-    var canvas = renderCanvas(buildLayout(parsed));
+    var canvas = renderCanvas(buildLayout(parsed, colsSel.value));
     var blob = await imageBlob(canvas, true);
     if (!blob) { toast('Не удалось создать изображение'); return; }
     var url = URL.createObjectURL(blob);
@@ -394,7 +525,7 @@
       toast('Буфер обмена недоступен — скачайте картинку');
       return;
     }
-    var canvas = renderCanvas(buildLayout(parsed));
+    var canvas = renderCanvas(buildLayout(parsed, colsSel.value));
     try {
       var png = await canvasBlob(canvas, 'image/png');
       if (!png) throw new Error('no blob');
