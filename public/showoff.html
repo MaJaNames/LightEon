@@ -89,6 +89,7 @@
   .pv-cat .br, .pv-rar .br { color: #8f959c; font-weight: 400; }
   .pv-name { color: #f2f3f5; font-weight: 500; }
   .pv-amt { color: #f2f3f5; font-weight: 600; }
+  .pv-note { color: #9aa0a6; font-size: 12px; }
   .toast {
     position: fixed; left: 50%; bottom: 18px; z-index: 20;
     transform: translate(-50%, 12px); opacity: 0; pointer-events: none;
@@ -151,6 +152,8 @@
 
   function $(sel) { return document.querySelector(sel); }
 
+  // Цвета тегов предметов: ресурсы и материалы, затем типы предметов из каталога рецептов
+  // (public/data/recipes/*.json) и встречающиеся в сундуках теги вроде Em/Seed.
   var CAT_COLORS = {
     Ore: '#e8b25a',
     Res: '#63c9a8',
@@ -158,10 +161,58 @@
     Fish: '#62c2f2',
     Meat: '#e38a7a',
     Sm: '#c9a4ff',
+    Em: '#e39be0',
     Herb: '#86d36e',
+    Seed: '#c7d36f',
     Food: '#e6c15a',
-    Rep: '#9fb0c3'
+    Pot: '#f08fa8',
+    Inst: '#7fd0b8',
+    Rep: '#9fb0c3',
+    Keep: '#d39a6b',
+    House: '#c98f7a',
+    Cart: '#b8a37a',
+    Creat: '#d68f5f',
+    Claim: '#c9b27a',
+    Art: '#d896e0',
+    Acs: '#d9b08c',
+    Sw: '#e07a6a',
+    Axe: '#d9a05b',
+    Ham: '#e0b25c',
+    Dag: '#cf7d8f',
+    Bow: '#9fc47a',
+    Thr: '#d6a06a',
+    Pole: '#dfb36b',
+    Bo: '#c7a1e0',
+    Cl: '#d48ab8',
+    ArL: '#8db8cc',
+    ArM: '#9fb0d6',
+    ArH: '#86a9c9',
+    Hel: '#9fb5cf',
+    Gaun: '#b0a8d6',
+    Sh: '#a4b6c2',
+    Pr: '#a8a29a',
+    Other: '#c7ccd1'
   };
+  var CAT_COLORS_LOWER = {};
+  Object.keys(CAT_COLORS).forEach(function (key) { CAT_COLORS_LOWER[key.toLowerCase()] = CAT_COLORS[key]; });
+  var catColorCache = {};
+
+  // Цвет тега: из таблицы (без учёта регистра), а для неизвестного (Default) тега —
+  // стабильный цвет по хешу названия, чтобы новые типы не сливались в один серый.
+  function catColor(cat) {
+    var key = String(cat == null ? '' : cat).trim();
+    if (Object.prototype.hasOwnProperty.call(CAT_COLORS, key)) return CAT_COLORS[key];
+    var lower = key.toLowerCase();
+    if (CAT_COLORS_LOWER[lower]) return CAT_COLORS_LOWER[lower];
+    if (!key) return '#c7ccd1';
+    if (!catColorCache[key]) {
+      var hash = 0;
+      for (var i = 0; i < key.length; i++) hash = (hash * 31 + key.charCodeAt(i)) >>> 0;
+      catColorCache[key] = 'hsl(' + (hash % 360) + ', 55%, 72%)';
+    }
+    return catColorCache[key];
+  }
+
   var RARITY_COLORS = {
     'Д': '#8fd67a',
     'Б': '#d8a176',
@@ -192,9 +243,10 @@
     var rest = line;
     var m = line.match(/^(\d+)\.\s*(.+)$/);
     if (m) { num = m[1]; rest = m[2]; }
-    var am = rest.match(/\s*[x×х]\s*(\d+)\s*$/);
+    var am = rest.match(/\s*[x×х]\s*(\d+)\s*(?:\(([^()]*)\))?\s*$/i);
     if (!am) return null;
     var amount = am[1];
+    var note = am[2] ? am[2].trim() : '';
     rest = rest.slice(0, am.index);
     var catStart = rest.indexOf('[');
     if (catStart < 0) return null;
@@ -209,7 +261,7 @@
     var name = rest.slice(catEnd + 1, rarStart).trim();
     var source = rest.slice(0, catStart).trim().replace(/[·•|:,\s-]+$/g, '').trim();
     if (!cat || !rarity || !name) return null;
-    return { type: 'item', num: num, source: source, cat: cat, name: name, rarity: rarity, amount: amount };
+    return { type: 'item', num: num, source: source, cat: cat, name: name, rarity: rarity, amount: amount, note: note };
   }
 
   function parseText(text) {
@@ -260,19 +312,20 @@
     var lines = [];
     parsed.blocks.forEach(function (b) {
       if (b.type === 'item') {
-        var catColor = CAT_COLORS[b.cat] || '#c7ccd1';
+        var catCol = catColor(b.cat);
         var rarColor = RARITY_COLORS[b.rarity] || '#c7ccd1';
         var segsIn = [];
         if (b.num) segsIn.push({ text: b.num + '. ', color: MUTED });
         if (b.source) segsIn.push({ text: b.source + ' · ', color: MUTED });
         segsIn.push({ text: '[', color: BRACKET });
-        segsIn.push({ text: b.cat, color: catColor, weight: 700 });
+        segsIn.push({ text: b.cat, color: catCol, weight: 700 });
         segsIn.push({ text: '] ', color: BRACKET });
         segsIn.push({ text: b.name, color: INK, weight: 500 });
         segsIn.push({ text: ' [', color: BRACKET });
         segsIn.push({ text: b.rarity, color: rarColor, weight: 700 });
         segsIn.push({ text: '] ', color: BRACKET });
         segsIn.push({ text: 'x' + b.amount, color: INK, weight: 600 });
+        if (b.note) segsIn.push({ text: ' (' + b.note + ')', color: MUTED, weight: 400 });
         var row = measureSegments(measure, segsIn, 14.5);
         lines.push({ kind: 'item', segs: row.segs, width: row.width, baseline: 18, advance: 27 });
         return;
@@ -438,15 +491,16 @@
             : '<ul class="pv-list">');
           inList = true;
         }
-        var catColor = CAT_COLORS[b.cat] || '#c7ccd1';
+        var catCol = catColor(b.cat);
         var rarColor = RARITY_COLORS[b.rarity] || '#c7ccd1';
         html.push('<li class="pv-item">' +
           (b.num ? '<span class="pv-num">' + esc(b.num) + '.</span>' : '') +
           (b.source ? '<span class="pv-src">' + esc(b.source) + ' ·</span>' : '') +
-          '<span class="pv-cat" style="color:' + catColor + '"><span class="br">[</span>' + esc(b.cat) + '<span class="br">]</span></span>' +
+          '<span class="pv-cat" style="color:' + catCol + '"><span class="br">[</span>' + esc(b.cat) + '<span class="br">]</span></span>' +
           '<span class="pv-name">' + esc(b.name) + '</span>' +
           '<span class="pv-rar" style="color:' + rarColor + '"><span class="br">[</span>' + esc(b.rarity) + '<span class="br">]</span></span>' +
           '<span class="pv-amt">x' + esc(b.amount) + '</span>' +
+          (b.note ? '<span class="pv-note">(' + esc(b.note) + ')</span>' : '') +
           '</li>');
       } else {
         if (inList) { html.push('</ul>'); inList = false; }
