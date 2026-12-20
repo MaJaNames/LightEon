@@ -90,6 +90,8 @@
   .pv-name { color: #f2f3f5; font-weight: 500; }
   .pv-amt { color: #f2f3f5; font-weight: 600; }
   .pv-note { color: #9aa0a6; font-size: 12px; }
+  .pv-stage { width: 100%; }
+  .pv-content { margin: 0 auto; }
   .toast {
     position: fixed; left: 50%; bottom: 18px; z-index: 20;
     transform: translate(-50%, 12px); opacity: 0; pointer-events: none;
@@ -466,8 +468,11 @@
   }
 
   var PV_COL_GAP = 26;
+  var PV_MIN_ZOOM = 0.55;
+  var lastParsed = null;
 
   function renderPreview(parsed) {
+    lastParsed = parsed;
     var preview = $('#preview');
     var stat = $('#stat');
     if (!parsed.lines) {
@@ -510,7 +515,23 @@
       }
     });
     if (inList) html.push('</ul>');
-    preview.innerHTML = html.join('');
+
+    if (shown > 1) {
+      // Многоколоночный предпросмотр центрируется в панели и при необходимости
+      // уменьшается по ширине (zoom), чтобы все столбцы были видны без прокрутки.
+      var contentWidth = Math.max(0, plan.width - PAD_X * 2);
+      preview.innerHTML = '<div class="pv-stage"><div class="pv-content" style="width:' + contentWidth + 'px">' +
+        html.join('') + '</div></div>';
+      var content = preview.querySelector('.pv-content');
+      var cs = window.getComputedStyle(preview);
+      var pad = (parseFloat(cs.paddingLeft) || 0) + (parseFloat(cs.paddingRight) || 0);
+      var avail = preview.clientWidth - pad;
+      if (avail > 0 && contentWidth > avail) {
+        content.style.zoom = String(Math.max(PV_MIN_ZOOM, avail / contentWidth));
+      }
+    } else {
+      preview.innerHTML = html.join('');
+    }
     stat.textContent = 'Элементов: ' + parsed.items + ' · строк: ' + parsed.lines +
       (shown > 1 ? ' · столбцов: ' + shown : '');
   }
@@ -543,6 +564,10 @@
 
   sourceText.addEventListener('input', function () {
     renderPreview(parseText(sourceText.value));
+  });
+
+  window.addEventListener('resize', function () {
+    renderPreview(lastParsed || parseText(sourceText.value));
   });
 
   clearBtn.addEventListener('click', function () {
