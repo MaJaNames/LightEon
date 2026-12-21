@@ -3224,11 +3224,11 @@ function inventoryCopyText(entries) {
     group.items.push(entry);
   });
   return groups.map((group) => {
-    const lines = [`${group.activity}:`];
+    const lines = [`# ${group.activity}`];
     group.items.forEach((entry) => {
       const rarity = entry.rarity ? ` [${entry.rarity}]` : '';
       const have = fmt(invAmount(entry.key));
-      const amount = entry.need > 0 ? `есть ${have}, нужно ${fmt(entry.need)}` : `есть ${have}`;
+      const amount = entry.need > 0 ? `${have} / ${fmt(entry.need)}` : have;
       lines.push(`${entry.name}${rarity} — ${amount}`);
     });
     return lines.join('\n');
