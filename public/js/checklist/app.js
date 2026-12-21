@@ -1465,6 +1465,7 @@ function renderInventory() {
       <div class="sum-tools">
         <span class="sum-hint">Запас общий для всех рецептов: количество вводится один раз. Ресурсы из атласа справочника можно пополнять даже без рецептов.</span>
         <span class="spacer"></span>
+        <button class="btn ghost small" type="button" data-act="invcopy"${entries.length ? '' : ' disabled'} title="Скопировать видимые ресурсы с запасом в инвентаре">Скопировать сводку</button>
         <button class="btn ghost small" type="button" data-act="invclear">Обнулить запас</button>
       </div>
       <div class="chest-box">
@@ -3212,6 +3213,44 @@ async function copySummaryResources() {
   toast(`Скопировано ${entries.length} ${plural(entries.length, 'ресурс', 'ресурса', 'ресурсов')}`);
 }
 
+function inventoryCopyText(entries) {
+  const groups = [];
+  sortInventoryEntries(entries).forEach((entry) => {
+    let group = groups.find((item) => item.activity === entry.activity);
+    if (!group) {
+      group = { activity: entry.activity, items: [] };
+      groups.push(group);
+    }
+    group.items.push(entry);
+  });
+  return groups.map((group) => {
+    const lines = [`${group.activity}:`];
+    group.items.forEach((entry) => {
+      const rarity = entry.rarity ? ` [${entry.rarity}]` : '';
+      const have = fmt(invAmount(entry.key));
+      const amount = entry.need > 0 ? `есть ${have}, нужно ${fmt(entry.need)}` : `есть ${have}`;
+      lines.push(`${entry.name}${rarity} — ${amount}`);
+    });
+    return lines.join('\n');
+  }).join('\n\n');
+}
+
+async function copyInventorySummary() {
+  if (state.view !== 'inventory') return;
+  const entries = filterInventoryEntries(inventoryEntries(countedRecipes()));
+  if (!entries.length) {
+    toast('В инвентаре нет ресурсов для копирования');
+    return;
+  }
+  const text = inventoryCopyText(entries);
+  try {
+    await navigator.clipboard.writeText(text);
+  } catch (err) {
+    fallbackCopy(text);
+  }
+  toast(`Скопировано ${entries.length} ${plural(entries.length, 'ресурс', 'ресурса', 'ресурсов')}`);
+}
+
 function deleteRecipes(recipes) {
   const targets = (Array.isArray(recipes) ? recipes : [recipes]).filter(Boolean);
   if (!targets.length) return { removed: 0, undo: null };
@@ -4775,6 +4814,10 @@ detail.addEventListener('click', (event) => {
   }
   if (action === 'copyres') {
     copySummaryResources();
+    return;
+  }
+  if (action === 'invcopy') {
+    copyInventorySummary();
     return;
   }
   if (action === 'invresetfilters') {
