@@ -3894,6 +3894,402 @@
           "need": 40
         }
       ]
+    },
+    {
+      "num": 523,
+      "type": "Sw",
+      "title": "Тренировочный меч",
+      "rarity": "Д",
+      "ether": 0,
+      "items": [
+        {
+          "name": "Феррум",
+          "cat": "Ore",
+          "icon": "Leaf_Coin",
+          "need": 100
+        },
+        {
+          "name": "Золото шутов",
+          "cat": "Ore",
+          "icon": "Leaf_Coin",
+          "need": 100
+        },
+        {
+          "name": "Жилолист",
+          "cat": "Herb",
+          "icon": "Leaf_Coin",
+          "need": 10
+        },
+        {
+          "name": "Эссенция эфира (Дерево)",
+          "cat": "Res",
+          "icon": "Leaf_Coin",
+          "need": 100
+        }
+      ]
+    },
+    {
+      "num": 524,
+      "type": "Pole",
+      "title": "Тренировочное копьё",
+      "rarity": "Д",
+      "ether": 0,
+      "items": [
+        {
+          "name": "Феррум",
+          "cat": "Ore",
+          "icon": "Leaf_Coin",
+          "need": 100
+        },
+        {
+          "name": "Полая звериная кость",
+          "cat": "Res",
+          "icon": "Leaf_Coin",
+          "need": 100
+        },
+        {
+          "name": "Одуванчик луговой",
+          "cat": "Herb",
+          "icon": "Leaf_Coin",
+          "need": 10
+        },
+        {
+          "name": "Эссенция эфира (Дерево)",
+          "cat": "Res",
+          "icon": "Leaf_Coin",
+          "need": 100
+        }
+      ]
+    },
+    {
+      "num": 525,
+      "type": "Bow",
+      "title": "Тренировочный лук",
+      "rarity": "Д",
+      "ether": 0,
+      "items": [
+        {
+          "name": "Полая звериная кость",
+          "cat": "Res",
+          "icon": "Leaf_Coin",
+          "need": 100
+        },
+        {
+          "name": "Грубая звериная шкура",
+          "cat": "Res",
+          "icon": "Leaf_Coin",
+          "need": 100
+        },
+        {
+          "name": "Росник дорожный",
+          "cat": "Herb",
+          "icon": "Leaf_Coin",
+          "need": 10
+        },
+        {
+          "name": "Эссенция эфира (Дерево)",
+          "cat": "Res",
+          "icon": "Leaf_Coin",
+          "need": 100
+        }
+      ]
+    },
+    {
+      "num": 526,
+      "type": "Dag",
+      "title": "Тренировочный кинжал",
+      "rarity": "Д",
+      "ether": 0,
+      "items": [
+        {
+          "name": "Феррум",
+          "cat": "Ore",
+          "icon": "Leaf_Coin",
+          "need": 100
+        },
+        {
+          "name": "Титанит",
+          "cat": "Ore",
+          "icon": "Leaf_Coin",
+          "need": 100
+        },
+        {
+          "name": "Жилолист",
+          "cat": "Herb",
+          "icon": "Leaf_Coin",
+          "need": 10
+        },
+        {
+          "name": "Эссенция эфира (Дерево)",
+          "cat": "Res",
+          "icon": "Leaf_Coin",
+          "need": 100
+        }
+      ]
+    },
+    {
+      "num": 527,
+      "type": "Axe",
+      "title": "Тренировочный топор",
+      "rarity": "Д",
+      "ether": 0,
+      "items": [
+        {
+          "name": "Феррум",
+          "cat": "Ore",
+          "icon": "Leaf_Coin",
+          "need": 100
+        },
+        {
+          "name": "Грубая звериная шкура",
+          "cat": "Res",
+          "icon": "Leaf_Coin",
+          "need": 100
+        },
+        {
+          "name": "Сухоцвет малый",
+          "cat": "Herb",
+          "icon": "Leaf_Coin",
+          "need": 10
+        },
+        {
+          "name": "Эссенция эфира (Дерево)",
+          "cat": "Res",
+          "icon": "Leaf_Coin",
+          "need": 100
+        }
+      ]
+    },
+    {
+      "num": 528,
+      "type": "Claim",
+      "title": "Тренировочный двуручник",
+      "rarity": "Д",
+      "ether": 0,
+      "items": [
+        {
+          "name": "Феррум",
+          "cat": "Ore",
+          "icon": "Leaf_Coin",
+          "need": 100
+        },
+        {
+          "name": "Титанит",
+          "cat": "Ore",
+          "icon": "Leaf_Coin",
+          "need": 100
+        },
+        {
+          "name": "Жилолист",
+          "cat": "Herb",
+          "icon": "Leaf_Coin",
+          "need": 10
+        },
+        {
+          "name": "Эссенция эфира (Дерево)",
+          "cat": "Res",
+          "icon": "Leaf_Coin",
+          "need": 100
+        }
+      ]
+    },
+    {
+      "num": 529,
+      "type": "Ham",
+      "title": "Тренировочная дубина",
+      "rarity": "Д",
+      "ether": 0,
+      "items": [
+        {
+          "name": "Титанит",
+          "cat": "Ore",
+          "icon": "Leaf_Coin",
+          "need": 100
+        },
+        {
+          "name": "Грубая звериная шкура",
+          "cat": "Res",
+          "icon": "Leaf_Coin",
+          "need": 100
+        },
+        {
+          "name": "Жилолист",
+          "cat": "Herb",
+          "icon": "Leaf_Coin",
+          "need": 10
+        },
+        {
+          "name": "Эссенция эфира (Дерево)",
+          "cat": "Res",
+          "icon": "Leaf_Coin",
+          "need": 100
+        }
+      ]
+    },
+    {
+      "num": 530,
+      "type": "Thr",
+      "title": "Тренировочный дротик",
+      "rarity": "Д",
+      "ether": 0,
+      "items": [
+        {
+          "name": "Золото шутов",
+          "cat": "Ore",
+          "icon": "Leaf_Coin",
+          "need": 100
+        },
+        {
+          "name": "Полая звериная кость",
+          "cat": "Res",
+          "icon": "Leaf_Coin",
+          "need": 100
+        },
+        {
+          "name": "Росник дорожный",
+          "cat": "Herb",
+          "icon": "Leaf_Coin",
+          "need": 10
+        },
+        {
+          "name": "Эссенция эфира (Дерево)",
+          "cat": "Res",
+          "icon": "Leaf_Coin",
+          "need": 100
+        }
+      ]
+    },
+    {
+      "num": 531,
+      "type": "Gaun",
+      "title": "Тренировочные перчатки",
+      "rarity": "Д",
+      "ether": 0,
+      "items": [
+        {
+          "name": "Феррум",
+          "cat": "Ore",
+          "icon": "Leaf_Coin",
+          "need": 100
+        },
+        {
+          "name": "Грубая звериная шкура",
+          "cat": "Res",
+          "icon": "Leaf_Coin",
+          "need": 100
+        },
+        {
+          "name": "Сухоцвет малый",
+          "cat": "Herb",
+          "icon": "Leaf_Coin",
+          "need": 10
+        },
+        {
+          "name": "Эссенция эфира (Дерево)",
+          "cat": "Res",
+          "icon": "Leaf_Coin",
+          "need": 100
+        }
+      ]
+    },
+    {
+      "num": 532,
+      "type": "Art",
+      "title": "Учебный фолиант некротики",
+      "rarity": "Д",
+      "ether": 0,
+      "items": [
+        {
+          "name": "Золото шутов",
+          "cat": "Ore",
+          "icon": "Leaf_Coin",
+          "need": 100
+        },
+        {
+          "name": "Полая звериная кость",
+          "cat": "Res",
+          "icon": "Leaf_Coin",
+          "need": 100
+        },
+        {
+          "name": "Росник дорожный",
+          "cat": "Herb",
+          "icon": "Leaf_Coin",
+          "need": 10
+        },
+        {
+          "name": "Эссенция эфира (Дерево)",
+          "cat": "Res",
+          "icon": "Leaf_Coin",
+          "need": 100
+        }
+      ]
+    },
+    {
+      "num": 533,
+      "type": "Art",
+      "title": "Учебный фолиант псионики",
+      "rarity": "Д",
+      "ether": 0,
+      "items": [
+        {
+          "name": "Феррум",
+          "cat": "Ore",
+          "icon": "Leaf_Coin",
+          "need": 100
+        },
+        {
+          "name": "Титанит",
+          "cat": "Ore",
+          "icon": "Leaf_Coin",
+          "need": 100
+        },
+        {
+          "name": "Жилолист",
+          "cat": "Herb",
+          "icon": "Leaf_Coin",
+          "need": 10
+        },
+        {
+          "name": "Эссенция эфира (Дерево)",
+          "cat": "Res",
+          "icon": "Leaf_Coin",
+          "need": 100
+        }
+      ]
+    },
+    {
+      "num": 534,
+      "type": "Art",
+      "title": "Учебный фолиант эфира",
+      "rarity": "Д",
+      "ether": 0,
+      "items": [
+        {
+          "name": "Титанит",
+          "cat": "Ore",
+          "icon": "Leaf_Coin",
+          "need": 100
+        },
+        {
+          "name": "Золото шутов",
+          "cat": "Ore",
+          "icon": "Leaf_Coin",
+          "need": 100
+        },
+        {
+          "name": "Одуванчик луговой",
+          "cat": "Herb",
+          "icon": "Leaf_Coin",
+          "need": 10
+        },
+        {
+          "name": "Эссенция эфира (Дерево)",
+          "cat": "Res",
+          "icon": "Leaf_Coin",
+          "need": 100
+        }
+      ]
     }
   ]
 }
