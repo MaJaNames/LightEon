@@ -6,34 +6,22 @@
   "recipes": [
     {
       "num": 1,
-      "type": "Food",
-      "title": "Каша Дорожного Заслона",
+      "type": "Pot",
+      "title": "Шёпот дорожной росы",
       "rarity": "Д",
       "ether": 0,
       "items": [
         {
-          "name": "Жилистое мясо зверя",
-          "cat": "Meat",
+          "name": "Росник дорожный",
+          "cat": "Herb",
           "icon": "Leaf_Coin",
-          "need": 10
+          "need": 20
         },
         {
           "name": "Эссенция эфира (Дерево)",
           "cat": "Res",
           "icon": "Leaf_Coin",
           "need": 50
-        },
-        {
-          "name": "Грубая звериная шкура",
-          "cat": "Res",
-          "icon": "Leaf_Coin",
-          "need": 50
-        },
-        {
-          "name": "Жесткая вырезка дичи",
-          "cat": "Meat",
-          "icon": "Leaf_Coin",
-          "need": 5
         }
       ]
     },

@@ -36,7 +36,6 @@
   const STATUS_LABELS = {
     new: 'новый',
     update: 'обновится',
-    replace: 'заменит',
     same: 'без изменений',
     skip: 'пропуск'
   };
@@ -341,7 +340,7 @@
     const entries = [];
     const errors = parsed.errors.slice();
     const warnings = [];
-    const byNum = new Map();
+    const byTitle = new Map();
 
     parsed.recipes.forEach((raw) => {
       const recipe = normalizeParsed(raw);
@@ -374,20 +373,18 @@
         warnings.push(`${label}: пропущены ингредиенты без названия.`);
       }
 
-      const prev = byNum.get(recipe.num);
+      const titleKey = normTitle(recipe.title);
+      const prev = byTitle.get(titleKey);
       if (prev) {
-        if (sameTitle(prev.recipe.title, recipe.title)) {
-          warnings.push(`${label}: повтор в тексте — оставлена последняя версия.`);
-          prev.recipe = recipe;
-          prev.spec = spec;
-        } else {
-          errors.push(`${label}: номер уже встречался в тексте с названием «${prev.recipe.title}».`);
-        }
+        warnings.push(`${label}: повтор в тексте — оставлена последняя версия.`);
+        prev.recipe = recipe;
+        prev.spec = spec;
+        prev.sourceNum = recipe.num;
         return;
       }
 
-      const entry = { recipe, spec };
-      byNum.set(recipe.num, entry);
+      const entry = { recipe, spec, sourceNum: recipe.num };
+      byTitle.set(titleKey, entry);
       entries.push(entry);
     });
 
@@ -404,57 +401,104 @@
   }
 
   function buildExistingIndex() {
-    const index = new Map();
+    const byNum = new Map();
+    const byTitle = new Map();
     FILES.forEach((spec) => {
       const item = state.existing[spec.file];
       if (!item) return;
       item.recipes.forEach((recipe) => {
-        if (!index.has(recipe.num)) index.set(recipe.num, []);
-        index.get(recipe.num).push({ spec, recipe });
+        const hit = { spec, recipe };
+        if (!byNum.has(recipe.num)) byNum.set(recipe.num, []);
+        byNum.get(recipe.num).push(hit);
+        const titleKey = normTitle(recipe.title);
+        if (!titleKey) return;
+        if (!byTitle.has(titleKey)) byTitle.set(titleKey, []);
+        byTitle.get(titleKey).push(hit);
       });
     });
-    return index;
+    return { byNum, byTitle };
   }
 
   function evaluate() {
-    const index = buildExistingIndex();
+    const { byNum, byTitle } = buildExistingIndex();
     const mode = el.conflictMode.value;
+    const skipExisting = mode === 'new' || mode === 'skip';
 
-    state.entries = state.entries.map((entry) => {
-      const hits = index.get(entry.recipe.num) || [];
-      const exact = hits.find((hit) => sameTitle(hit.recipe.title, entry.recipe.title));
+    // Сверяем по названию: номер из игры ненадёжен (у скопированного
+    // рецепта он может быть равен 1 независимо от реального номера).
+    const prepared = state.entries.map((entry) => {
+      const sourceNum = entry.sourceNum != null ? entry.sourceNum : entry.recipe.num;
+      const titleHits = byTitle.get(normTitle(entry.recipe.title)) || [];
+      let match = null;
+      if (titleHits.length) {
+        match = titleHits.find((hit) => hit.recipe.num === sourceNum)
+          || titleHits.find((hit) => hit.spec.file === entry.spec.file)
+          || titleHits[0];
+      }
+      return { entry, sourceNum, match };
+    });
+
+    const used = new Set();
+    byNum.forEach((hits, num) => { used.add(num); });
+    let nextNum = 1;
+    used.forEach((num) => { if (num >= nextNum) nextNum = num + 1; });
+
+    const resolvedNums = new Array(prepared.length).fill(0);
+    prepared.forEach((item, index) => {
+      if (item.match) resolvedNums[index] = item.match.recipe.num;
+    });
+    // Сначала оставляем свободные номера из текста, затем выдаём следующие.
+    prepared.forEach((item, index) => {
+      if (item.match) return;
+      if (item.sourceNum > 0 && !used.has(item.sourceNum)) {
+        resolvedNums[index] = item.sourceNum;
+        used.add(item.sourceNum);
+      }
+    });
+    prepared.forEach((item, index) => {
+      if (resolvedNums[index]) return;
+      while (used.has(nextNum)) nextNum += 1;
+      resolvedNums[index] = nextNum;
+      used.add(nextNum);
+      nextNum += 1;
+    });
+
+    state.entries = prepared.map((item, index) => {
+      const { entry, sourceNum, match } = item;
+      const num = resolvedNums[index];
+      const recipe = Object.assign({}, entry.recipe, { num });
       let status = 'new';
-      let reason = 'Нового номера нет в каталоге';
+      let reason = 'Названия нет в каталоге';
       let old = null;
 
-      if (hits.length) {
-        if (exact) {
-          old = exact;
-          if (mode === 'new') {
-            status = 'skip';
-            reason = 'Уже есть (режим «только новые»)';
-          } else if (sameRecipe(exact.recipe, entry.recipe)) {
-            status = 'same';
-            reason = 'Данные не изменились';
-          } else {
-            status = 'update';
-            reason = exact.spec.file !== entry.spec.file
-              ? `Переедет из ${exact.spec.file}`
-              : 'Данные обновятся';
-          }
+      if (match) {
+        old = match;
+        if (skipExisting) {
+          status = 'skip';
+          reason = 'Уже есть (режим «только новые»)';
+        } else if (sameRecipe(match.recipe, recipe)) {
+          status = 'same';
+          reason = sourceNum !== match.recipe.num
+            ? `Данные не изменились; номер ${match.recipe.num} сохранён`
+            : 'Данные не изменились';
         } else {
-          old = hits[0];
-          if (mode === 'update') {
-            status = 'replace';
-            reason = `Номер занят: «${old.recipe.title}»`;
-          } else {
-            status = 'skip';
-            reason = `Номер занят: «${old.recipe.title}»`;
-          }
+          status = 'update';
+          const base = match.spec.file !== entry.spec.file
+            ? `Переедет из ${match.spec.file}`
+            : 'Данные обновятся';
+          reason = sourceNum !== match.recipe.num
+            ? `${base}; номер ${match.recipe.num} сохранён`
+            : base;
         }
+      } else if (sourceNum !== num) {
+        const occupied = byNum.get(sourceNum);
+        const owner = occupied && occupied[0]
+          ? ` («${occupied[0].recipe.title}»)`
+          : ' в этом списке';
+        reason = `Названия нет в каталоге; номер ${sourceNum} занят${owner}, назначен ${num}`;
       }
 
-      return Object.assign({}, entry, { status, reason, old });
+      return Object.assign({}, entry, { recipe, sourceNum, status, reason, old });
     });
   }
 
@@ -468,7 +512,7 @@
     });
 
     state.entries.forEach((entry) => {
-      if (entry.status !== 'new' && entry.status !== 'update' && entry.status !== 'replace') return;
+      if (entry.status !== 'new' && entry.status !== 'update') return;
       FILES.forEach((spec) => {
         working[spec.file] = working[spec.file].filter((recipe) => recipe.num !== entry.recipe.num);
       });
@@ -862,7 +906,7 @@
   }
 
   function renderSummary() {
-    const counts = { new: 0, update: 0, replace: 0, same: 0, skip: 0 };
+    const counts = { new: 0, update: 0, same: 0, skip: 0 };
     state.entries.forEach((entry) => {
       counts[entry.status] = (counts[entry.status] || 0) + 1;
     });
@@ -870,7 +914,6 @@
     const parts = [
       stat('new', counts.new, 'новых'),
       stat('update', counts.update, 'обновится'),
-      stat('replace', counts.replace, 'заменит'),
       stat('same', counts.same, 'без изменений'),
       stat('skip', counts.skip, 'пропущено')
     ];

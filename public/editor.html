@@ -51,22 +51,22 @@
       <div class="toolbar">
         <button class="btn primary" id="parseBtn" type="button">Разобрать и распределить</button>
         <label class="field">
-          <span>Если номер уже есть</span>
+          <span>Если название уже есть</span>
           <select id="conflictMode">
             <option value="update">Обновить рецепт</option>
-            <option value="skip">Пропустить конфликт</option>
             <option value="new">Добавить только новые</option>
           </select>
         </label>
       </div>
-      <p class="hint">Ctrl+Enter — разобрать. Черновик текста сохраняется в этом браузере.</p>
+      <p class="hint">Рецепты сверяются по названию, а не по номеру; занятый номер не заменяет чужой рецепт.
+        Ctrl+Enter — разобрать. Черновик текста сохраняется в этом браузере.</p>
     </section>
 
     <section class="panel" id="loadPanel">
       <div class="panel-head">
         <div>
           <h2>Текущий каталог</h2>
-          <p class="panel-sub">Пять JSON из <code>public/data/recipes/</code>. По ним определяются занятые номера.</p>
+          <p class="panel-sub">Пять JSON из <code>public/data/recipes/</code>. По ним определяются существующие названия и занятые номера.</p>
         </div>
         <div class="panel-actions">
           <button class="btn ghost" id="reloadBtn" type="button">Перезагрузить</button>
@@ -188,6 +188,6 @@
 <script src="js/checklist/config.js?v=18"></script>
 <script src="js/checklist/utils.js?v=18"></script>
 <script src="js/checklist/parser.js?v=19"></script>
-<script src="js/editor.js?v=2"></script>
+<script src="js/editor.js?v=3"></script>
 </body>
 </html>
