@@ -1710,8 +1710,24 @@ function craftBreakdownHTML(info, options) {
   </div>`;
 }
 
+function craftRecipeKey(recipe) {
+  return String(recipe && (recipe.id || recipe.key) || '');
+}
+
+function craftRecipeActionHTML(recipe) {
+  if (recipe.id) {
+    return `<button class="btn ghost small" type="button" data-craft-open="${esc(recipe.id)}">Открыть рецепт</button>`;
+  }
+  const existing = findRecipeMatch(recipe);
+  if (existing) {
+    return `<button class="btn ghost small" type="button" data-craft-open="${esc(existing.id)}">Открыть рецепт</button>`;
+  }
+  return `<button class="btn primary small" type="button" data-craft-add="${esc(recipe.key)}">＋ В чек-лист</button>`;
+}
+
 function craftRecipeRowHTML(info, expanded) {
   const recipe = info.recipe;
+  const rowKey = craftRecipeKey(recipe);
   const can = info.unlimited || info.max > 0;
   const classes = ['craft-item'];
   if (can) classes.push('can');
@@ -1721,9 +1737,9 @@ function craftRecipeRowHTML(info, expanded) {
   const countTitle = info.unlimited
     ? 'Без ограничений по ресурсам'
     : 'Сколько изделий можно сделать из текущего запаса';
-  const foot = `<div class="craft-breakdown-foot"><span class="spacer"></span><button class="btn ghost small" type="button" data-craft-open="${esc(recipe.id)}">Открыть рецепт</button></div>`;
-  return `<div class="${classes.join(' ')}" data-craft-key="${esc(recipe.id)}">
-    <button class="craft-toggle" type="button" data-craft-expand="${esc(recipe.id)}" aria-expanded="${expanded ? 'true' : 'false'}" title="Показать расчёт по ресурсам">
+  const foot = `<div class="craft-breakdown-foot"><span class="spacer"></span>${craftRecipeActionHTML(recipe)}</div>`;
+  return `<div class="${classes.join(' ')}" data-craft-key="${esc(rowKey)}">
+    <button class="craft-toggle" type="button" data-craft-expand="${esc(rowKey)}" aria-expanded="${expanded ? 'true' : 'false'}" title="Показать расчёт по ресурсам">
       <span class="craft-caret" aria-hidden="true">▾</span>
       <span class="craft-item-main">
         <span class="craft-item-top">
@@ -1747,7 +1763,12 @@ function craftSingleHTML(info) {
   let noteText;
   if (info.noRequirements) noteText = 'Рецепт не требует ресурсов — ограничений нет.';
   else if (info.freeCraft) noteText = 'Бонус создания −100%: ресурсы не расходуются.';
-  else if (info.max <= 0) noteText = `Для плана (${fmt(info.qty)} шт.) не хватает ресурсов.`;
+  else if (!recipe.id) {
+    const summary = craftLimitSummary(info);
+    noteText = summary
+      ? `${summary.charAt(0).toUpperCase()}${summary.slice(1)}${/[.!?]$/.test(summary) ? '' : '.'}`
+      : 'Недостаточно данных для расчёта.';
+  } else if (info.max <= 0) noteText = `Для плана (${fmt(info.qty)} шт.) не хватает ресурсов.`;
   else if (info.enoughPlan) noteText = `Для плана (${fmt(info.qty)} шт.) запаса достаточно.`;
   else noteText = `Для плана (${fmt(info.qty)} шт.) запаса пока не хватает.`;
   const noteClass = info.unlimited || info.enoughPlan ? '' : ' warn';
@@ -1765,12 +1786,21 @@ function craftSingleHTML(info) {
     ${craftBreakdownHTML(info)}`;
 }
 
+function craftPreviewSingleRecipe() {
+  if (!craftPreviewState) return null;
+  if (craftPreviewState.source === 'catalog') {
+    return catalogState.byKey.get(craftPreviewState.recipeRef || '') || null;
+  }
+  return state.recipes.find((item) => item.id === craftPreviewState.recipeRef) || null;
+}
+
 function craftPreviewModalHTML() {
   if (!craftPreviewState) return '';
   if (craftPreviewState.mode === 'single') {
-    const recipe = state.recipes.find((item) => item.id === craftPreviewState.recipeId);
+    const recipe = craftPreviewSingleRecipe();
     if (!recipe) return '';
     const info = recipeCraftInfo(recipe);
+    const catalogAction = recipe.id ? '' : craftRecipeActionHTML(recipe);
     return `<div class="modal-card craft-modal">
       <div class="modal-head">
         <h2>Сколько можно сделать</h2>
@@ -1779,22 +1809,41 @@ function craftPreviewModalHTML() {
       <div class="modal-body">${craftSingleHTML(info)}</div>
       <div class="modal-foot">
         <button class="btn ghost small" type="button" data-craft-inventory>Открыть инвентарь</button>
+        ${catalogAction}
         <span class="spacer"></span>
         <button class="btn ghost" type="button" data-close>Закрыть</button>
       </div>
     </div>`;
   }
 
-  const recipes = countedRecipes();
+  const isCatalog = craftPreviewState.source === 'catalog';
+  const recipes = isCatalog ? filteredCatalogRecipes() : countedRecipes();
   const infos = recipes.map(recipeCraftInfo);
   const canCount = infos.filter((info) => info.unlimited || info.max > 0).length;
   let body;
-  if (!state.recipes.length) {
+  if (isCatalog) {
+    if (!catalogState.loaded) {
+      body = '<div class="usage-empty">Каталог ещё не загружен. Откройте вкладку «Каталог» и повторите попытку.</div>';
+    } else if (!catalogState.recipes.length) {
+      body = '<div class="usage-empty">Каталог пуст — в файлах рецептов нет ни одной записи.</div>';
+    } else if (!recipes.length) {
+      body = '<div class="usage-empty">Среди найденных рецептов каталога ничего нет. Измените поиск или фильтры.</div>';
+    } else {
+      const rows = infos.map((info) => craftRecipeRowHTML(info, craftPreviewState.expanded.has(craftRecipeKey(info.recipe)))).join('');
+      body = `<p class="hint">Расчёт по текущему запасу инвентаря для найденных рецептов каталога (с учётом поиска и фильтров). Каждый рецепт считается отдельно — ресурсы не списываются между рецептами.</p>
+        <div class="craft-summary">
+          <span>Рецептов: <b>${fmt(recipes.length)}</b></span>
+          <span>Можно сделать: <b>${fmt(canCount)}</b></span>
+          <span>Пока не хватает: <b>${fmt(recipes.length - canCount)}</b></span>
+        </div>
+        <div class="craft-list">${rows}</div>`;
+    }
+  } else if (!state.recipes.length) {
     body = '<div class="usage-empty">В чек-листе пока нет рецептов. Добавьте рецепты, чтобы увидеть расчёт.</div>';
   } else if (!recipes.length) {
     body = '<div class="usage-empty">Все рецепты исключены из расчётов. Верните их, чтобы увидеть предпросмотр.</div>';
   } else {
-    const rows = infos.map((info) => craftRecipeRowHTML(info, craftPreviewState.expanded.has(info.recipe.id))).join('');
+    const rows = infos.map((info) => craftRecipeRowHTML(info, craftPreviewState.expanded.has(craftRecipeKey(info.recipe)))).join('');
     body = `<p class="hint">Расчёт по текущему запасу инвентаря с учётом количества и бонуса создания в каждом рецепте. Каждый рецепт считается отдельно — ресурсы не списываются между рецептами.</p>
       <div class="craft-summary">
         <span>Рецептов: <b>${fmt(recipes.length)}</b></span>
@@ -1805,7 +1854,7 @@ function craftPreviewModalHTML() {
   }
   return `<div class="modal-card craft-modal">
     <div class="modal-head">
-      <h2>Что можно сделать</h2>
+      <h2>${isCatalog ? 'Что можно сделать в каталоге' : 'Что можно сделать'}</h2>
       <button class="icon-btn" type="button" data-close aria-label="Закрыть">✕</button>
     </div>
     <div class="modal-body">${body}</div>
@@ -1833,12 +1882,19 @@ function renderCraftPreviewModal(options) {
   }
 }
 
-function openCraftPreview(recipeId) {
-  const single = recipeId ? state.recipes.find((recipe) => recipe.id === recipeId) : null;
-  if (recipeId && !single) return;
+function openCraftPreview(recipeRef, options) {
+  const opts = options || {};
+  const source = opts.source === 'catalog' ? 'catalog' : 'checklist';
+  const single = recipeRef
+    ? (source === 'catalog'
+      ? catalogState.byKey.get(recipeRef) || null
+      : state.recipes.find((recipe) => recipe.id === recipeRef) || null)
+    : null;
+  if (recipeRef && !single) return;
   craftPreviewState = {
-    mode: single ? 'single' : 'all',
-    recipeId: single ? single.id : '',
+    source,
+    mode: single ? 'single' : (source === 'catalog' ? 'catalog' : 'all'),
+    recipeRef: single ? (source === 'catalog' ? single.key : single.id) : '',
     expanded: new Set()
   };
   openModal(craftPreviewModalHTML());
@@ -1952,8 +2008,24 @@ function openCatalogItem(recipeKey, itemIndex) {
   </div>`);
 }
 
+function catalogCraftButtonHTML(recipe) {
+  const info = recipeCraftInfo(recipe);
+  const can = info.unlimited || info.max > 0;
+  const classes = ['catalog-craft'];
+  if (can) classes.push('can');
+  if (info.unlimited) classes.push('unlimited');
+  const countText = info.unlimited ? '∞' : `${fmt(info.max)} шт.`;
+  const title = info.unlimited
+    ? 'Без ограничений по ресурсам — открыть расчёт'
+    : 'Сколько изделий можно сделать из текущего запаса — открыть расчёт';
+  return `<button class="${classes.join(' ')}" type="button" data-catalog-craft="${esc(recipe.key)}" title="${esc(title)}">
+    <span>Можно сделать:</span> <b>${countText}</b>
+  </button>`;
+}
+
 function catalogRecipeCardHTML(recipe, existingKeys) {
   const inChecklist = existingKeys.has(checklistRecipeKey(recipe));
+  const craftBtn = catalogCraftButtonHTML(recipe);
   const items = recipe.items.map((item, idx) => {
     const info = catInfo(item.cat);
     const rarity = itemRarity(item);
@@ -1979,6 +2051,7 @@ function catalogRecipeCardHTML(recipe, existingKeys) {
       ${addBtn}
     </div>
     <div class="catalog-items">${items || ether ? `${items}${ether}` : '<span class="catalog-item catalog-item-empty">Без ингредиентов</span>'}</div>
+    <div class="catalog-foot">${craftBtn}</div>
   </article>`;
 }
 
@@ -2153,6 +2226,7 @@ function renderCatalog() {
         <button class="btn ghost small" type="button" data-act="catalogresetfilters" title="Сбросить все фильтры каталога">Сбросить</button>
       </div>
       <div class="sum-tools">
+        <button class="btn ghost small" type="button" data-act="catalogcraft"${found.length ? '' : ' disabled'} title="Показать, сколько рецептов из найденных можно сделать из текущего запаса инвентаря">Что можно сделать</button>
         <span class="sum-hint">Рецепты из каталога добавляются в список «Рецепты» и сохраняются в этом браузере.</span>
       </div>
     </div>`;
@@ -3799,6 +3873,21 @@ modal.addEventListener('click', (event) => {
       if (id && state.recipes.some((recipe) => recipe.id === id)) selectRecipe(id);
       return;
     }
+    const craftAdd = event.target.closest('[data-craft-add]');
+    if (craftAdd) {
+      const recipe = catalogState.byKey.get(craftAdd.dataset.craftAdd || '');
+      if (!recipe) return;
+      const undo = captureUndo(['recipes']);
+      const added = addCatalogToChecklist([recipe]);
+      if (added) {
+        showUndoToast('Рецепт добавлен в чек-лист', undo);
+        renderCraftPreviewModal({ keepScroll: true });
+      } else {
+        toast('Рецепт уже в чек-листе');
+        renderCraftPreviewModal({ keepScroll: true });
+      }
+      return;
+    }
     if (event.target.closest('[data-craft-inventory]')) {
       modal.close();
       setView('inventory');
@@ -4994,6 +5083,12 @@ detail.addEventListener('click', (event) => {
     return;
   }
 
+  const catalogCraftBtn = event.target.closest('[data-catalog-craft]');
+  if (catalogCraftBtn) {
+    openCraftPreview(catalogCraftBtn.dataset.catalogCraft || '', { source: 'catalog' });
+    return;
+  }
+
   const catalogItemEl = event.target.closest('[data-catalog-item]');
   if (catalogItemEl) {
     openCatalogItem(catalogItemEl.dataset.catalogItem, Number(catalogItemEl.dataset.itemIdx));
@@ -5107,6 +5202,10 @@ detail.addEventListener('click', (event) => {
   }
   if (action === 'invcraft') {
     openCraftPreview();
+    return;
+  }
+  if (action === 'catalogcraft') {
+    openCraftPreview('', { source: 'catalog' });
     return;
   }
   if (action === 'invcopy') {

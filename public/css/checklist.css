@@ -694,6 +694,31 @@ h2 .count {
 .catalog-title { flex: 1 1 180px; min-width: 0; font-size: 14px; font-weight: 600; line-height: 1.35; }
 .catalog-add { flex: none; white-space: nowrap; }
 .catalog-items { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 8px; }
+.catalog-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin-top: 8px; }
+.catalog-craft {
+  display: inline-flex; align-items: center; gap: 5px; padding: 4px 9px;
+  border: 1px solid var(--line); border-radius: 7px;
+  background: var(--bg-elev); color: var(--muted);
+  font: inherit; font-size: 11px; line-height: 1.45; white-space: nowrap;
+  transition: border-color .15s, background .15s, color .15s;
+}
+.catalog-craft b {
+  color: var(--ink); font: 700 11.5px ui-monospace, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
+}
+.catalog-craft.can {
+  border-color: color-mix(in srgb, var(--good) 30%, var(--line));
+  background: color-mix(in srgb, var(--good-soft) 45%, var(--bg-elev));
+}
+.catalog-craft.can b { color: var(--good); }
+.catalog-craft.unlimited { border-color: color-mix(in srgb, var(--accent) 35%, var(--line)); }
+.catalog-craft.unlimited b { color: var(--accent-ink); }
+.catalog-craft:hover { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-ink); }
+.catalog-craft:hover b { color: var(--accent-ink); }
+.catalog-craft:focus-visible {
+  outline: none; border-color: var(--accent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 35%, transparent);
+}
 .catalog-item {
   display: inline-flex; align-items: center; gap: 4px; max-width: 100%;
   padding: 3px 8px; border: 1px solid var(--line); border-radius: 6px;
@@ -1350,6 +1375,7 @@ label.field input:focus, label.field select:focus, .edit-row input:focus, .edit-
   .chest-status { flex: 1 1 100%; }
   .catalog-head .sum-controls .btn { flex: 1 1 100%; justify-content: center; }
   .catalog-add { flex: 1 1 100%; justify-content: center; }
+  .catalog-craft { flex: 1 1 auto; justify-content: center; min-height: 34px; }
   .catalog-item { padding: 5px 9px; font-size: 12px; }
   .usage-action { grid-column: 1 / -1; justify-content: flex-end; }
   .usage-tags { flex: 1 1 100%; }
