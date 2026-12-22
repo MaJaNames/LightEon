@@ -65,7 +65,7 @@ function renderChapter(ch, opts = {}) {
   let html = `<div class="doc-head">
     <div class="doc-kicker">${esc(crumbPart ? crumbPart.title : '')}</div>
     <h1>${esc(ch.num ? ch.num + '. ' : '')}${esc(ch.title)}</h1>
-    <div class="doc-meta">Страницы PDF: ${ch.page}${ch.pageEnd && ch.pageEnd !== ch.page ? '–' + ch.pageEnd : ''} · Редакция от 5 декабря 2026</div>
+    <div class="doc-meta">Страницы PDF: ${ch.page}${ch.pageEnd && ch.pageEnd !== ch.page ? '–' + ch.pageEnd : ''} · Редакция от 22 декабря 2026</div>
   </div>`;
 
   for (const section of ch.sections) {
