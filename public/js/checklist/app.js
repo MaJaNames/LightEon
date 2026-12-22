@@ -428,6 +428,7 @@ function renderDetail() {
       <button class="btn primary" type="button" data-act="all"${s.ready ? ' disabled' : ''}>Собрать всё</button>
       <button class="btn ghost" type="button" data-act="reset">Сбросить</button>
       <button class="btn ghost" type="button" data-act="copy">Копировать</button>
+      <button class="btn ghost" type="button" data-act="craftpreview" title="Сколько изделий можно создать из текущего запаса инвентаря">Сколько можно сделать</button>
       <button class="btn ghost${recipe.inSummary ? ' sum-on' : ''}" type="button" data-act="sumtoggle" aria-pressed="${recipe.inSummary ? 'true' : 'false'}" title="Добавить рецепт в общую сводку ресурсов">${recipe.inSummary ? '★ В сводке' : '☆ В сводку'}</button>
       <button class="btn ghost${recipe.excluded ? ' excl-on' : ''}" type="button" data-act="excltoggle" aria-pressed="${recipe.excluded ? 'true' : 'false'}" title="Исключить рецепт из всех расчётов, не удаляя его">${recipe.excluded ? '↩ Вернуть в расчёты' : '⦸ Исключить из расчётов'}</button>
       <button class="btn ghost" type="button" data-act="edit">Изменить</button>
@@ -1465,6 +1466,7 @@ function renderInventory() {
       <div class="sum-tools">
         <span class="sum-hint">Запас общий для всех рецептов: количество вводится один раз. Ресурсы из атласа справочника можно пополнять даже без рецептов.</span>
         <span class="spacer"></span>
+        <button class="btn primary small" type="button" data-act="invcraft"${recipes.length ? '' : ' disabled'} title="Предпросмотр: сколько изделий можно сделать из текущего запаса инвентаря">Что можно сделать</button>
         <button class="btn ghost small" type="button" data-act="invcopy"${entries.length ? '' : ' disabled'} title="Скопировать видимые ресурсы с запасом в инвентаре">Скопировать сводку</button>
         <button class="btn ghost small" type="button" data-act="invclear">Обнулить запас</button>
       </div>
@@ -1578,6 +1580,268 @@ function refreshInventory() {
     const recipes = countedRecipes().length;
     meta.textContent = inventoryMetaText(recipes, rows.length, total, need, got);
   }
+}
+
+/* ---------- Предпросмотр: сколько можно сделать из инвентаря ---------- */
+let craftPreviewState = null;
+
+function maxUnitsForRequirement(base, have, mult) {
+  const needBase = Math.max(0, Math.floor(Number(base) || 0));
+  const amount = Math.max(0, Math.floor(Number(have) || 0));
+  const factor = Number(mult) || 0;
+  if (!needBase) return Infinity;
+  if (factor <= 0) return Infinity;
+  if (!amount) return 0;
+  let lo = 0;
+  let hi = Math.min(Number.MAX_SAFE_INTEGER, Math.floor(amount / (needBase * factor)) + 2);
+  while (lo < hi) {
+    const mid = Math.ceil((lo + hi) / 2);
+    const need = Math.max(0, Math.ceil(needBase * mid * factor - 1e-9));
+    if (need <= amount) lo = mid;
+    else hi = mid - 1;
+  }
+  return lo;
+}
+
+function craftRequirementRows(recipe) {
+  const map = new Map();
+  const add = (key, name, cat, icon, base) => {
+    const need = Math.max(0, Math.floor(Number(base) || 0));
+    if (!key || need <= 0) return;
+    const existing = map.get(key);
+    if (existing) {
+      existing.base += need;
+      return;
+    }
+    map.set(key, {
+      key,
+      name: name || 'Ресурс',
+      cat: CATS[cat] ? cat : 'Other',
+      icon: icon || '',
+      base: need
+    });
+  };
+  if (recipe.ether > 0) add(etherKey(), 'Эфир', 'Ether', 'efir', recipe.ether);
+  recipe.items.forEach((item) => add(itemKey(item), item.name, item.cat, item.icon, item.need));
+  return [...map.values()];
+}
+
+function recipeCraftInfo(recipe) {
+  const mult = craftMultiplier(recipe);
+  const qty = normalizeQty(recipe && recipe.qty);
+  const rows = craftRequirementRows(recipe).map((row) => {
+    const have = invAmount(row.key);
+    const perOne = mult > 0 ? Math.max(0, Math.ceil(row.base * mult - 1e-9)) : 0;
+    return {
+      ...row,
+      have,
+      perOne,
+      max: maxUnitsForRequirement(row.base, have, mult)
+    };
+  });
+  let max = Infinity;
+  rows.forEach((row) => {
+    if (row.max < max) max = row.max;
+  });
+  const unlimited = !Number.isFinite(max);
+  rows.forEach((row) => {
+    row.limiting = !unlimited && rows.length > 0 && row.max === max;
+  });
+  const bottleneck = rows.find((row) => row.limiting) || null;
+  return {
+    recipe,
+    mult,
+    qty,
+    rows,
+    max,
+    unlimited,
+    bottleneck,
+    enoughPlan: unlimited || max >= qty,
+    freeCraft: rows.length > 0 && mult <= 0,
+    noRequirements: rows.length === 0
+  };
+}
+
+function craftLimitSummary(info) {
+  if (info.noRequirements) return 'рецепт не требует ресурсов';
+  if (info.freeCraft) return 'бонус −100%: ресурсы не расходуются';
+  if (info.unlimited) return 'можно создавать без ограничений';
+  const b = info.bottleneck;
+  if (!b) return '';
+  const suffix = `есть ${fmt(b.have)}, нужно ${fmt(b.perOne)} на 1 шт.`;
+  if (info.max <= 0) return `не хватает: ${b.name} — ${suffix}`;
+  return `ограничивает: ${b.name} — ${suffix}`;
+}
+
+function craftBreakdownHTML(info, options) {
+  const opts = options || {};
+  let bonusNote;
+  if (info.noRequirements) bonusNote = 'Рецепт не требует ресурсов — можно создавать без ограничений.';
+  else if (info.mult <= 0) bonusNote = 'Бонус −100%: создание не расходует ресурсы.';
+  else if (info.mult !== 1) bonusNote = `Расход на 1 шт. с учётом бонуса ${formatBonus(info.recipe.bonus)} (×${formatFactor(info.mult)}).`;
+  else bonusNote = 'Расход указан на 1 шт.';
+  const note = info.noRequirements ? bonusNote : `${bonusNote} В запасе учитывается общий инвентарь.`;
+  const rows = info.rows.map((row) => {
+    const cat = CATS[row.cat] ? row.cat : 'Other';
+    const cInfo = catInfo(cat);
+    const rarity = itemRarity(row);
+    const reqText = info.mult <= 0 ? '0' : fmt(row.perOne);
+    const maxText = Number.isFinite(row.max) ? `${fmt(row.max)} шт.` : '∞';
+    const enoughOne = info.mult <= 0 || row.have >= row.perOne;
+    const classes = ['craft-req'];
+    if (row.limiting) classes.push('limit');
+    if (!enoughOne) classes.push('lack');
+    return `<div class="${classes.join(' ')}">
+      <span class="cat-icon" style="--cat:${cInfo.color}">${catIcon(cat)}</span>
+      <div class="craft-req-main">
+        <div class="craft-req-name">${esc(row.name)}${rarity ? rarityBadgeHTML(rarity) : ''}${row.limiting ? '<span class="craft-limit-mark">ограничивает</span>' : ''}</div>
+        <div class="craft-req-nums">
+          <span>на 1 шт.: <b>${reqText}</b></span>
+          <span>в запасе: <b>${fmt(row.have)}</b></span>
+        </div>
+      </div>
+      <span class="craft-req-max${enoughOne ? ' ok' : ''}${row.limiting ? ' limit' : ''}" title="На сколько штук хватит этого ресурса">хватит на ${maxText}</span>
+    </div>`;
+  }).join('');
+  return `<div class="craft-breakdown">
+    <div class="craft-breakdown-note">${esc(note)}</div>
+    ${rows ? `<div class="craft-req-list">${rows}</div>` : ''}
+    ${opts.foot || ''}
+  </div>`;
+}
+
+function craftRecipeRowHTML(info, expanded) {
+  const recipe = info.recipe;
+  const can = info.unlimited || info.max > 0;
+  const classes = ['craft-item'];
+  if (can) classes.push('can');
+  if (info.unlimited) classes.push('unlimited');
+  if (expanded) classes.push('open');
+  const countText = info.unlimited ? '∞' : `${fmt(info.max)} шт.`;
+  const countTitle = info.unlimited
+    ? 'Без ограничений по ресурсам'
+    : 'Сколько изделий можно сделать из текущего запаса';
+  const foot = `<div class="craft-breakdown-foot"><span class="spacer"></span><button class="btn ghost small" type="button" data-craft-open="${esc(recipe.id)}">Открыть рецепт</button></div>`;
+  return `<div class="${classes.join(' ')}" data-craft-key="${esc(recipe.id)}">
+    <button class="craft-toggle" type="button" data-craft-expand="${esc(recipe.id)}" aria-expanded="${expanded ? 'true' : 'false'}" title="Показать расчёт по ресурсам">
+      <span class="craft-caret" aria-hidden="true">▾</span>
+      <span class="craft-item-main">
+        <span class="craft-item-top">
+          ${recipe.rarity ? rarityBadgeHTML(recipe.rarity) : ''}
+          <span class="craft-num">№${esc(recipe.num)}</span>
+          ${recipe.type ? `<span class="catalog-tag">[${esc(recipe.type)}]</span>` : ''}
+          <span class="craft-item-title">${esc(recipe.title)}</span>
+        </span>
+        <span class="craft-item-sub">${esc(craftLimitSummary(info))}</span>
+      </span>
+      <span class="craft-item-count" title="${esc(countTitle)}">${countText}</span>
+    </button>
+    ${expanded ? craftBreakdownHTML(info, { foot }) : ''}
+  </div>`;
+}
+
+function craftSingleHTML(info) {
+  const recipe = info.recipe;
+  const resultClass = info.unlimited ? 'unlimited' : (info.max > 0 ? 'can' : 'empty');
+  const valueText = info.unlimited ? '∞' : `${fmt(info.max)} шт.`;
+  let noteText;
+  if (info.noRequirements) noteText = 'Рецепт не требует ресурсов — ограничений нет.';
+  else if (info.freeCraft) noteText = 'Бонус создания −100%: ресурсы не расходуются.';
+  else if (info.max <= 0) noteText = `Для плана (${fmt(info.qty)} шт.) не хватает ресурсов.`;
+  else if (info.enoughPlan) noteText = `Для плана (${fmt(info.qty)} шт.) запаса достаточно.`;
+  else noteText = `Для плана (${fmt(info.qty)} шт.) запаса пока не хватает.`;
+  const noteClass = info.unlimited || info.enoughPlan ? '' : ' warn';
+  return `<div class="craft-preview-head">
+      ${recipe.rarity ? rarityBadgeHTML(recipe.rarity) : ''}
+      <span class="craft-num">№${esc(recipe.num)}</span>
+      ${recipe.type ? `<span class="catalog-tag">[${esc(recipe.type)}]</span>` : ''}
+      <span class="craft-preview-title">${esc(recipe.title)}</span>
+    </div>
+    <div class="craft-result ${resultClass}">
+      <div class="craft-result-label">Из текущего запаса инвентаря можно сделать</div>
+      <div class="craft-result-value">${valueText}</div>
+      <div class="craft-result-note${noteClass}">${esc(noteText)}</div>
+    </div>
+    ${craftBreakdownHTML(info)}`;
+}
+
+function craftPreviewModalHTML() {
+  if (!craftPreviewState) return '';
+  if (craftPreviewState.mode === 'single') {
+    const recipe = state.recipes.find((item) => item.id === craftPreviewState.recipeId);
+    if (!recipe) return '';
+    const info = recipeCraftInfo(recipe);
+    return `<div class="modal-card craft-modal">
+      <div class="modal-head">
+        <h2>Сколько можно сделать</h2>
+        <button class="icon-btn" type="button" data-close aria-label="Закрыть">✕</button>
+      </div>
+      <div class="modal-body">${craftSingleHTML(info)}</div>
+      <div class="modal-foot">
+        <button class="btn ghost small" type="button" data-craft-inventory>Открыть инвентарь</button>
+        <span class="spacer"></span>
+        <button class="btn ghost" type="button" data-close>Закрыть</button>
+      </div>
+    </div>`;
+  }
+
+  const recipes = countedRecipes();
+  const infos = recipes.map(recipeCraftInfo);
+  const canCount = infos.filter((info) => info.unlimited || info.max > 0).length;
+  let body;
+  if (!state.recipes.length) {
+    body = '<div class="usage-empty">В чек-листе пока нет рецептов. Добавьте рецепты, чтобы увидеть расчёт.</div>';
+  } else if (!recipes.length) {
+    body = '<div class="usage-empty">Все рецепты исключены из расчётов. Верните их, чтобы увидеть предпросмотр.</div>';
+  } else {
+    const rows = infos.map((info) => craftRecipeRowHTML(info, craftPreviewState.expanded.has(info.recipe.id))).join('');
+    body = `<p class="hint">Расчёт по текущему запасу инвентаря с учётом количества и бонуса создания в каждом рецепте. Каждый рецепт считается отдельно — ресурсы не списываются между рецептами.</p>
+      <div class="craft-summary">
+        <span>Рецептов: <b>${fmt(recipes.length)}</b></span>
+        <span>Можно сделать: <b>${fmt(canCount)}</b></span>
+        <span>Пока не хватает: <b>${fmt(recipes.length - canCount)}</b></span>
+      </div>
+      <div class="craft-list">${rows}</div>`;
+  }
+  return `<div class="modal-card craft-modal">
+    <div class="modal-head">
+      <h2>Что можно сделать</h2>
+      <button class="icon-btn" type="button" data-close aria-label="Закрыть">✕</button>
+    </div>
+    <div class="modal-body">${body}</div>
+    <div class="modal-foot">
+      <span class="spacer"></span>
+      <button class="btn ghost" type="button" data-close>Закрыть</button>
+    </div>
+  </div>`;
+}
+
+function renderCraftPreviewModal(options) {
+  if (!craftPreviewState || !modal.open) return;
+  const opts = options || {};
+  const body = modal.querySelector('.modal-body');
+  const scroll = opts.keepScroll && body ? body.scrollTop : 0;
+  modal.innerHTML = craftPreviewModalHTML();
+  const nextBody = modal.querySelector('.modal-body');
+  if (nextBody && opts.keepScroll) nextBody.scrollTop = scroll;
+  if (opts.focusExpand) {
+    const target = Array.prototype.slice.call(modal.querySelectorAll('[data-craft-expand]'))
+      .find((el) => el.dataset.craftExpand === opts.focusExpand);
+    if (target) {
+      try { target.focus({ preventScroll: true }); } catch (err) { target.focus(); }
+    }
+  }
+}
+
+function openCraftPreview(recipeId) {
+  const single = recipeId ? state.recipes.find((recipe) => recipe.id === recipeId) : null;
+  if (recipeId && !single) return;
+  craftPreviewState = {
+    mode: single ? 'single' : 'all',
+    recipeId: single ? single.id : '',
+    expanded: new Set()
+  };
+  openModal(craftPreviewModalHTML());
 }
 
 /* ---------- Каталог рецептов ---------- */
@@ -3421,6 +3685,7 @@ modal.addEventListener('close', () => {
   if (modal.open) return;
   modal.innerHTML = '';
   usageState = null;
+  craftPreviewState = null;
 });
 modal.addEventListener('change', (event) => {
   if (event.target.matches('[data-usage-tag]') && usageState) {
@@ -3513,6 +3778,30 @@ modal.addEventListener('click', (event) => {
       catalogLimit = CATALOG_PAGE;
       saveState();
       setView('catalog');
+      return;
+    }
+  }
+  if (craftPreviewState) {
+    const craftExpand = event.target.closest('[data-craft-expand]');
+    if (craftExpand) {
+      const id = craftExpand.dataset.craftExpand || '';
+      if (id) {
+        if (craftPreviewState.expanded.has(id)) craftPreviewState.expanded.delete(id);
+        else craftPreviewState.expanded.add(id);
+        renderCraftPreviewModal({ keepScroll: true, focusExpand: id });
+      }
+      return;
+    }
+    const craftOpen = event.target.closest('[data-craft-open]');
+    if (craftOpen) {
+      const id = craftOpen.dataset.craftOpen || '';
+      modal.close();
+      if (id && state.recipes.some((recipe) => recipe.id === id)) selectRecipe(id);
+      return;
+    }
+    if (event.target.closest('[data-craft-inventory]')) {
+      modal.close();
+      setView('inventory');
       return;
     }
   }
@@ -4816,6 +5105,10 @@ detail.addEventListener('click', (event) => {
     copySummaryResources();
     return;
   }
+  if (action === 'invcraft') {
+    openCraftPreview();
+    return;
+  }
   if (action === 'invcopy') {
     copyInventorySummary();
     return;
@@ -5067,6 +5360,9 @@ detail.addEventListener('click', (event) => {
     }
     case 'copy':
       copyRecipe(recipe);
+      break;
+    case 'craftpreview':
+      openCraftPreview(recipe.id);
       break;
     case 'sumtoggle':
       recipe.inSummary = !recipe.inSummary;
