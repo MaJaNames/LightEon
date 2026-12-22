@@ -1173,13 +1173,25 @@
           "name": "Жилистое мясо зверя",
           "cat": "Meat",
           "icon": "Leaf_Coin",
-          "need": 20
+          "need": 10
         },
         {
           "name": "Эссенция эфира (Дерево)",
           "cat": "Res",
           "icon": "Leaf_Coin",
           "need": 50
+        },
+        {
+          "name": "Грубая звериная шкура",
+          "cat": "Res",
+          "icon": "Leaf_Coin",
+          "need": 50
+        },
+        {
+          "name": "Жесткая вырезка дичи",
+          "cat": "Meat",
+          "icon": "Leaf_Coin",
+          "need": 5
         }
       ]
     },
