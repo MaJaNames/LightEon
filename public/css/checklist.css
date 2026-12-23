@@ -208,6 +208,9 @@ a { color: var(--accent-ink); }
   font-size: 12px;
 }
 .ghost-btn:hover { border-color: var(--accent); color: var(--accent-ink); }
+.sidebar-foot .ghost-btn { cursor: pointer; }
+.sidebar-foot .ghost-btn:disabled { opacity: .45; cursor: default; }
+.sidebar-foot .ghost-btn:disabled:hover { border-color: var(--line); color: var(--ink); }
 .share-btn { flex: none; width: 100%; cursor: pointer; }
 .share-url {
   width: 100%; padding: 9px 10px; border: 1px solid var(--line); border-radius: 8px;

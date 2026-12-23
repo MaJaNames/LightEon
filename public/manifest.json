@@ -1,0 +1,31 @@
+{
+  "name": "Эон Света — справочник и чек-лист",
+  "short_name": "Эон Света",
+  "description": "Справочник игрока, чек-лист рецептов, инвентарь, карта и калькулятор инкубации.",
+  "lang": "ru",
+  "start_url": "./checklist.html",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f4f1ea",
+  "theme_color": "#f4f1ea",
+  "icons": [
+    {
+      "src": "icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icons/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

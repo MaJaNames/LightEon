@@ -188,17 +188,17 @@ function loadState() {
           chestText: typeof data.chestText === 'string' ? data.chestText : '',
           selectedId: data.selectedId || null,
           filter: ['all', 'active', 'done'].includes(data.filter) ? data.filter : 'all',
-          query: '',
+          query: typeof data.query === 'string' ? data.query.slice(0, 200) : '',
           view: ['recipes', 'catalog', 'summary', 'inventory', 'map'].includes(data.view) ? data.view : 'recipes',
           summaryScope: ['all', 'active', 'selected'].includes(data.summaryScope) ? data.summaryScope : 'all',
           summaryHideDone: !!data.summaryHideDone,
-          sumQuery: '',
-          invQuery: '',
+          sumQuery: typeof data.sumQuery === 'string' ? data.sumQuery.slice(0, 200) : '',
+          invQuery: typeof data.invQuery === 'string' ? data.invQuery.slice(0, 200) : '',
           invHideEnough: !!data.invHideEnough,
           invActivity: CK.ATLAS_ACTIVITIES && CK.ATLAS_ACTIVITIES.includes(data.invActivity) ? data.invActivity : '',
           invRarity: normalizeFilterList(data.invRarity, CK.ATLAS_RARITY_ORDER || Object.keys(CK.RARITY || {})),
           invLocation: normalizeFilterList(data.invLocation, CK.ATLAS_LOCATIONS || []),
-          catalogQuery: '',
+          catalogQuery: typeof data.catalogQuery === 'string' ? data.catalogQuery.slice(0, 200) : '',
           catalogRarity: normalizeFilterList(data.catalogRarity, CK.ATLAS_RARITY_ORDER || Object.keys(CK.RARITY || {})),
           catalogTags: (Array.isArray(data.catalogTags) ? data.catalogTags : []).map((value) => String(value)).filter(Boolean),
           mapSelected: (() => {
@@ -219,7 +219,7 @@ function loadState() {
               .slice(0, 500);
           })(),
           mapRouteMode: !!data.mapRouteMode,
-          mapQuery: ''
+          mapQuery: typeof data.mapQuery === 'string' ? data.mapQuery.slice(0, 200) : ''
         };
         loaded.recipes.forEach((recipe) => syncRecipeFromInventory(recipe, inventory));
         return loaded;
@@ -243,18 +243,23 @@ function saveState() {
       chestText: state.chestText || '',
       selectedId: state.selectedId,
       filter: state.filter,
+      query: state.query || '',
       view: state.view,
       summaryScope: state.summaryScope,
       summaryHideDone: state.summaryHideDone,
+      sumQuery: state.sumQuery || '',
+      invQuery: state.invQuery || '',
       invHideEnough: state.invHideEnough,
       invActivity: state.invActivity,
       invRarity: state.invRarity,
       invLocation: state.invLocation,
+      catalogQuery: state.catalogQuery || '',
       catalogRarity: state.catalogRarity,
       catalogTags: state.catalogTags,
       mapSelected: state.mapSelected || [],
       mapRoute: state.mapRoute || [],
-      mapRouteMode: !!state.mapRouteMode
+      mapRouteMode: !!state.mapRouteMode,
+      mapQuery: state.mapQuery || ''
     }));
     return true;
   } catch (err) {

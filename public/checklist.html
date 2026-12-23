@@ -6,11 +6,15 @@
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="#f4f1ea">
 <title>Чек-лист рецептов — Эон Света</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" type="image/svg+xml" href="icons/icon.svg">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
 <link rel="stylesheet" href="css/theme.css?v=22">
-<link rel="stylesheet" href="css/checklist.css?v=38">
+<link rel="stylesheet" href="css/checklist.css?v=39">
 <link rel="stylesheet" href="css/header.css?v=1">
 <script src="js/core/theme.js?v=22"></script>
 <script src="js/core/header.js?v=2"></script>
+<script src="js/core/pwa.js?v=1"></script>
 </head>
 <body>
 <div class="app">
@@ -59,6 +63,10 @@
 
     <div class="sidebar-foot">
       <div class="foot-btns">
+        <button class="ghost-btn" id="undoBtn" type="button" disabled title="Отменить последнее действие (Ctrl+Z)">↶ Отменить</button>
+        <button class="ghost-btn" id="redoBtn" type="button" disabled title="Повторить отменённое действие (Ctrl+Shift+Z)">↷ Повторить</button>
+      </div>
+      <div class="foot-btns">
         <button class="ghost-btn" id="importBtn" type="button">Импорт</button>
         <button class="ghost-btn" id="exportBtn" type="button">Экспорт</button>
       </div>
@@ -97,9 +105,9 @@
 <script src="js/checklist/atlas.js?v=27"></script>
 <script src="js/checklist/map.js?v=23"></script>
 <script src="js/checklist/parser.js?v=22"></script>
-<script src="js/checklist/store.js?v=25"></script>
+<script src="js/checklist/store.js?v=26"></script>
 <script src="js/checklist/chest.js?v=1"></script>
 <script src="js/checklist/catalog.js?v=22"></script>
-<script src="js/checklist/app.js?v=44"></script>
+<script src="js/checklist/app.js?v=45"></script>
 </body>
 </html>

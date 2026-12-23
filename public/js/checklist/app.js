@@ -69,24 +69,140 @@ function toast(message, action) {
   toastTimer = setTimeout(hideToast, action ? 8000 : 2300);
 }
 
-// Снимок изменяемых срезов состояния — для отмены действия из тоста.
+// Снимок изменяемых срезов состояния — для отмены и повтора действий.
 function captureUndo(keys) {
   const data = {};
   keys.forEach((key) => {
-    data[key] = JSON.parse(JSON.stringify(state[key]));
+    const value = state[key];
+    data[key] = value === undefined ? undefined : JSON.parse(JSON.stringify(value));
   });
   return { keys: keys.slice(), data };
 }
 
-function applyUndo(entry) {
-  if (!entry) return;
+const UNDO_LIMIT = 30;
+const undoStack = [];
+const redoStack = [];
+
+function keysSignature(keys) {
+  return keys.slice().sort().join('|');
+}
+
+function updateUndoButtons() {
+  const undoBtn = $('#undoBtn');
+  const redoBtn = $('#redoBtn');
+  if (undoBtn) {
+    const top = undoStack[undoStack.length - 1];
+    undoBtn.disabled = !top;
+    undoBtn.title = top && top.label
+      ? `Отменить: ${top.label} (Ctrl+Z)`
+      : 'Отменить последнее действие (Ctrl+Z)';
+  }
+  if (redoBtn) {
+    const top = redoStack[redoStack.length - 1];
+    redoBtn.disabled = !top;
+    redoBtn.title = top && top.label
+      ? `Повторить: ${top.label} (Ctrl+Shift+Z)`
+      : 'Повторить отменённое действие (Ctrl+Shift+Z)';
+  }
+}
+
+// Кладёт снимок в стек отмены. Быстрые однотипные изменения (например, ввод
+// количества в одном поле) склеиваются в один шаг, чтобы Ctrl+Z не отменял
+// изменение по одному символу.
+function recordUndo(entry, options) {
+  if (!entry) return null;
+  if (entry.recorded) return entry;
+  const opts = options || {};
+  const now = Date.now();
+  const top = undoStack[undoStack.length - 1];
+  if (opts.coalesceKey && top && top.coalesceKey === opts.coalesceKey &&
+      keysSignature(top.keys) === keysSignature(entry.keys) &&
+      now - (top.at || 0) <= (opts.windowMs || 1200)) {
+    top.at = now;
+    if (opts.label) top.label = opts.label;
+    entry.recorded = true;
+    updateUndoButtons();
+    return top;
+  }
+  entry.at = now;
+  entry.coalesceKey = opts.coalesceKey || '';
+  entry.label = opts.label || entry.label || '';
+  entry.recorded = true;
+  undoStack.push(entry);
+  if (undoStack.length > UNDO_LIMIT) undoStack.shift();
+  redoStack.length = 0;
+  updateUndoButtons();
+  return entry;
+}
+
+function applySnapshot(entry) {
   entry.keys.forEach((key) => {
-    state[key] = entry.data[key];
+    const value = entry.data[key];
+    state[key] = value === undefined ? undefined : JSON.parse(JSON.stringify(value));
   });
   if (entry.keys.includes('recipes')) ensureSelection();
   saveState();
   renderAll();
-  toast('Действие отменено');
+}
+
+function clearHistory() {
+  undoStack.length = 0;
+  redoStack.length = 0;
+  updateUndoButtons();
+}
+
+function undoEntry(entry) {
+  if (!entry) return;
+  const idx = undoStack.indexOf(entry);
+  if (idx >= 0) undoStack.splice(idx);
+  const redoEntry = captureUndo(entry.keys);
+  redoEntry.label = entry.label || '';
+  applySnapshot(entry);
+  redoStack.push(redoEntry);
+  if (redoStack.length > UNDO_LIMIT) redoStack.shift();
+  if (undoStack.length) undoStack[undoStack.length - 1].at = 0;
+  updateUndoButtons();
+  toast(entry.label ? `Отменено: ${entry.label}` : 'Действие отменено', {
+    label: 'Повторить',
+    onClick: redoLast
+  });
+}
+
+function undoLast() {
+  const entry = undoStack.pop();
+  if (!entry) {
+    toast('Нет действий для отмены');
+    return;
+  }
+  const redoEntry = captureUndo(entry.keys);
+  redoEntry.label = entry.label || '';
+  applySnapshot(entry);
+  redoStack.push(redoEntry);
+  if (redoStack.length > UNDO_LIMIT) redoStack.shift();
+  if (undoStack.length) undoStack[undoStack.length - 1].at = 0;
+  updateUndoButtons();
+  toast(entry.label ? `Отменено: ${entry.label}` : 'Действие отменено', {
+    label: 'Повторить',
+    onClick: redoLast
+  });
+}
+
+function redoLast() {
+  const entry = redoStack.pop();
+  if (!entry) {
+    toast('Нечего повторять');
+    return;
+  }
+  const undoEntryNext = captureUndo(entry.keys);
+  undoEntryNext.label = entry.label || '';
+  applySnapshot(entry);
+  undoStack.push(undoEntryNext);
+  if (undoStack.length > UNDO_LIMIT) undoStack.shift();
+  updateUndoButtons();
+  toast(entry.label ? `Повторено: ${entry.label}` : 'Действие повторено', {
+    label: 'Отменить',
+    onClick: undoLast
+  });
 }
 
 function showUndoToast(message, entry) {
@@ -94,7 +210,8 @@ function showUndoToast(message, entry) {
     toast(message);
     return;
   }
-  toast(message, { label: 'Отменить', onClick: () => applyUndo(entry) });
+  recordUndo(entry, { label: message });
+  toast(message, { label: 'Отменить', onClick: () => undoEntry(entry) });
 }
 
 function resourceTagHTML(entry, extraClass) {
@@ -536,14 +653,30 @@ function afterInventoryChange() {
   renderList();
 }
 
+function applyInventoryAmount(key, value) {
+  if (!key) return false;
+  const prev = invAmount(key);
+  const num = Math.floor(Number(value));
+  const next = Number.isFinite(num) && num > 0 ? Math.min(num, MAX_RESOURCE) : 0;
+  if (next === prev) return false;
+  const undo = captureUndo(['recipes', 'inventory']);
+  setInvAmount(key, value);
+  syncAllFromInventory();
+  afterInventoryChange();
+  recordUndo(undo, {
+    label: 'Изменение запаса',
+    coalesceKey: `inv:${key}`,
+    windowMs: 1200
+  });
+  return true;
+}
+
 function setGot(recipe, kind, idx, value) {
   const item = kind === 'ether'
     ? { cat: 'Ether', name: 'Эфир' }
     : recipe.items[idx];
   if (!item) return;
-  setInvAmount(itemKey(item), value);
-  syncAllFromInventory();
-  afterInventoryChange();
+  applyInventoryAmount(itemKey(item), value);
 }
 
 function selectRecipe(id) {
@@ -4148,6 +4281,7 @@ function openEdit(recipe) {
       }).filter(Boolean);
 
       const ether = Math.max(0, Math.floor(Number($('#e-ether', modal).value) || 0));
+      const undo = captureUndo(['recipes']);
       recipe.num = num;
       recipe.type = $('#e-type', modal).value.trim();
       recipe.title = title;
@@ -4162,7 +4296,7 @@ function openEdit(recipe) {
       renderAll();
       modal.close();
       try { history.replaceState(null, '', recipeHash(recipe)); } catch (err) { /* ignore */ }
-      toast('Рецепт сохранён');
+      showUndoToast('Рецепт сохранён', undo);
     });
   });
 }
@@ -4801,6 +4935,10 @@ function applyHashSelection() {
 $('#addBtn').addEventListener('click', openAdd);
 $('#deletedBtn').addEventListener('click', openDeleted);
 $('#menuBtn').addEventListener('click', openSidebar);
+const undoBtn = $('#undoBtn');
+if (undoBtn) undoBtn.addEventListener('click', undoLast);
+const redoBtn = $('#redoBtn');
+if (redoBtn) redoBtn.addEventListener('click', redoLast);
 $('#exportBtn').addEventListener('click', exportData);
 $('#importBtn').addEventListener('click', () => $('#importFile').click());
 const shareBtn = $('#shareBtn');
@@ -4921,7 +5059,7 @@ if (selDeleteBtn) {
 searchInput.addEventListener('input', () => {
   state.query = searchInput.value;
   const changed = selectFirstVisible();
-  if (changed) saveState();
+  saveState();
   renderList();
   if (changed && state.view === 'recipes') renderDetail();
 });
@@ -5181,19 +5319,21 @@ detail.addEventListener('click', (event) => {
     return;
   }
   if (action === 'sumpickall') {
+    const undo = captureUndo(['recipes']);
     state.recipes.forEach((item) => { item.inSummary = true; });
     saveState();
     renderList();
     renderSummary();
-    toast('Все рецепты добавлены в сводку');
+    showUndoToast('Все рецепты добавлены в сводку', undo);
     return;
   }
   if (action === 'sumpicknone') {
+    const undo = captureUndo(['recipes']);
     state.recipes.forEach((item) => { item.inSummary = false; });
     saveState();
     renderList();
     renderSummary();
-    toast('Выбор для сводки очищен');
+    showUndoToast('Выбор для сводки очищен', undo);
     return;
   }
   if (action === 'copyres') {
@@ -5270,11 +5410,12 @@ detail.addEventListener('click', (event) => {
     return;
   }
   if (action === 'inclall') {
+    const undo = captureUndo(['recipes']);
     state.recipes.forEach((item) => { item.excluded = false; });
     saveState();
     renderList();
     renderCurrent();
-    toast('Все рецепты снова учитываются');
+    showUndoToast('Все рецепты снова учитываются', undo);
     return;
   }
   if (action === 'invclear') {
@@ -5292,14 +5433,15 @@ detail.addEventListener('click', (event) => {
   if (action === 'chestapply') {
     const area = $('#chestText', detail);
     const text = area ? area.value : (state.chestText || '');
+    const undo = captureUndo(['recipes', 'inventory', 'chestText']);
     state.chestText = text;
     const result = CK.applyChestTextToInventory(text);
     saveState();
     renderList();
     renderInventory();
-    toast(result.applied
+    showUndoToast(result.applied
       ? `В инвентарь загружено ресурсов: ${fmt(result.applied)}`
-      : 'В тексте не найдено подходящих строк');
+      : 'В тексте не найдено подходящих строк', undo);
     return;
   }
   if (action === 'chestclear') {
@@ -5307,12 +5449,13 @@ detail.addEventListener('click', (event) => {
       toast('Текст уже пуст');
       return;
     }
+    const undo = captureUndo(['chestText']);
     state.chestText = '';
     saveState();
     const area = $('#chestText', detail);
     if (area) area.value = '';
     if (CK.updateChestStatus) CK.updateChestStatus();
-    toast('Текст сундука очищен — запас в инвентаре сохранён');
+    showUndoToast('Текст сундука очищен — запас в инвентаре сохранён', undo);
     return;
   }
   if (action === 'mapclear') {
@@ -5463,20 +5606,24 @@ detail.addEventListener('click', (event) => {
     case 'craftpreview':
       openCraftPreview(recipe.id);
       break;
-    case 'sumtoggle':
+    case 'sumtoggle': {
+      const undo = captureUndo(['recipes']);
       recipe.inSummary = !recipe.inSummary;
       saveState();
       renderDetail();
       renderList();
-      toast(recipe.inSummary ? 'Рецепт добавлен в сводку' : 'Рецепт убран из сводки');
+      showUndoToast(recipe.inSummary ? 'Рецепт добавлен в сводку' : 'Рецепт убран из сводки', undo);
       break;
-    case 'excltoggle':
+    }
+    case 'excltoggle': {
+      const undo = captureUndo(['recipes']);
       recipe.excluded = !recipe.excluded;
       saveState();
       renderDetail();
       renderList();
-      toast(recipe.excluded ? 'Рецепт исключён из расчётов' : 'Рецепт снова учитывается');
+      showUndoToast(recipe.excluded ? 'Рецепт исключён из расчётов' : 'Рецепт снова учитывается', undo);
       break;
+    }
     case 'edit':
       openEdit(recipe);
       break;
@@ -5491,29 +5638,35 @@ detail.addEventListener('click', (event) => {
 detail.addEventListener('input', (event) => {
   if (event.target.id === 'sumSearch') {
     state.sumQuery = event.target.value;
+    saveState();
     if (!sumComposing) renderSummary();
     return;
   }
   if (event.target.id === 'invSearch') {
     state.invQuery = event.target.value;
+    saveState();
     if (!invComposing) renderInventory();
     return;
   }
   if (event.target.id === 'catalogSearch') {
     state.catalogQuery = event.target.value;
     catalogLimit = CATALOG_PAGE;
+    saveState();
     if (!catalogComposing) renderCatalog();
     return;
   }
   if (event.target.id === 'mapSearch') {
     state.mapQuery = event.target.value;
+    saveState();
     if (!mapComposing) refreshMapPicker();
     return;
   }
   if (event.target.id === 'chestText') {
+    const undo = captureUndo(['recipes', 'inventory', 'chestText']);
     state.chestText = event.target.value;
     const result = CK.applyChestTextToInventory(state.chestText);
     saveState();
+    recordUndo(undo, { label: 'Изменение текста сундука', coalesceKey: 'chest:text', windowMs: 1500 });
     if (result.applied) {
       renderList();
       if (state.invHideEnough) renderInventory();
@@ -5525,17 +5678,13 @@ detail.addEventListener('input', (event) => {
   const sumInput = event.target.closest('.sum-got');
   if (sumInput) {
     const raw = sumInput.value.trim();
-    setInvAmount(sumInput.dataset.key, raw === '' ? 0 : Number(raw));
-    syncAllFromInventory();
-    afterInventoryChange();
+    applyInventoryAmount(sumInput.dataset.key, raw === '' ? 0 : Number(raw));
     return;
   }
   const invInput = event.target.closest('.inv-got');
   if (invInput) {
     const raw = invInput.value.trim();
-    setInvAmount(invInput.dataset.key, raw === '' ? 0 : Number(raw));
-    syncAllFromInventory();
-    afterInventoryChange();
+    applyInventoryAmount(invInput.dataset.key, raw === '' ? 0 : Number(raw));
     return;
   }
   if (event.target.id === 'craftQty' || event.target.id === 'craftBonus') {
@@ -5675,12 +5824,14 @@ detail.addEventListener('compositionend', (event) => {
   if (event.target.id === 'sumSearch') {
     sumComposing = false;
     state.sumQuery = event.target.value;
+    saveState();
     renderSummary();
     return;
   }
   if (event.target.id === 'invSearch') {
     invComposing = false;
     state.invQuery = event.target.value;
+    saveState();
     renderInventory();
     return;
   }
@@ -5688,12 +5839,14 @@ detail.addEventListener('compositionend', (event) => {
     catalogComposing = false;
     state.catalogQuery = event.target.value;
     catalogLimit = CATALOG_PAGE;
+    saveState();
     renderCatalog();
     return;
   }
   if (event.target.id === 'mapSearch') {
     mapComposing = false;
     state.mapQuery = event.target.value;
+    saveState();
     refreshMapPicker();
   }
 });
@@ -5797,7 +5950,29 @@ document.addEventListener('click', (event) => {
   }
 });
 
+function isEditableElement(el) {
+  if (!el || !el.tagName) return false;
+  const tag = el.tagName;
+  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || el.isContentEditable;
+}
+
 document.addEventListener('keydown', (event) => {
+  const mod = event.ctrlKey || event.metaKey;
+  if (mod && !event.altKey && !event.isComposing && !modal.open && !isEditableElement(document.activeElement)) {
+    const key = String(event.key || '').toLowerCase();
+    const code = event.code || '';
+    if (code === 'KeyZ' || key === 'z' || key === 'я') {
+      event.preventDefault();
+      if (event.shiftKey) redoLast();
+      else undoLast();
+      return;
+    }
+    if (!event.shiftKey && (code === 'KeyY' || key === 'y' || key === 'н')) {
+      event.preventDefault();
+      redoLast();
+      return;
+    }
+  }
   if (event.key === 'Escape' && invLocOpen && !modal.open) {
     invLocOpen = false;
     syncInvLocPanel();
@@ -5867,6 +6042,7 @@ window.addEventListener('storage', (event) => {
   };
   const next = loadState();
   Object.assign(state, next, local);
+  clearHistory();
   ensureSelection();
   updateViewUI();
   renderList();
@@ -5879,11 +6055,13 @@ window.addEventListener('storage', (event) => {
 EonTheme.bindToggle($('#themeBtn'));
 applyHashSelection();
 ensureSelection();
+if (searchInput) searchInput.value = state.query || '';
 if (CK.syncChestTextWithInventory) CK.syncChestTextWithInventory();
 saveState();
 updateViewUI();
 renderList();
 renderCurrent();
 syncHash();
+updateUndoButtons();
 importShareFromUrl();
 })();
