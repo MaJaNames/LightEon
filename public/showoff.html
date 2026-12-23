@@ -70,6 +70,44 @@
   }
   .cols select:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
   .stat { margin-left: auto; color: var(--muted); font-size: 11.5px; }
+  .recon-head {
+    display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between;
+    gap: 6px 12px; margin-bottom: 10px;
+  }
+  .recon-head .field-label { margin: 0; }
+  .recon-hint { color: var(--muted); font-size: 11.5px; }
+  .chest-list { display: grid; gap: 8px; }
+  .chest-row {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px;
+    padding: 9px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg-elev);
+  }
+  .chest-row.over { border-color: #c76b5a; }
+  .chest-name { font-weight: 600; font-size: 13px; }
+  .chest-type { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: 11.5px; }
+  .chest-type select {
+    padding: 4px 6px; border: 1px solid var(--line); border-radius: 7px;
+    background: var(--panel); color: var(--ink); font: inherit; font-size: 12px; cursor: pointer;
+  }
+  .chest-type select:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+  .chest-meta { margin-left: auto; color: var(--muted); font-size: 11.5px; text-align: right; }
+  .chest-row.over .chest-meta { color: #c76b5a; }
+  .chest-after { display: block; color: var(--muted); font-size: 11px; }
+  .move-block { margin-top: 12px; }
+  .move-title { margin: 0 0 6px; color: var(--muted); font-size: 11.5px; font-weight: 600; }
+  .move-list { display: grid; gap: 6px; }
+  .move-row {
+    padding: 8px 10px; border-left: 3px solid #63c9a8; border-radius: 7px;
+    background: var(--bg-elev); font-size: 12.5px;
+  }
+  .move-row.warn { border-left-color: #d68f5f; }
+  .move-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: 5px; }
+  .move-route { font-weight: 600; color: var(--accent-ink); }
+  .move-arrow { color: var(--muted); font-weight: 400; }
+  .move-item { font-weight: 600; }
+  .move-item .br { color: var(--muted); font-weight: 400; }
+  .move-amt { font-weight: 700; }
+  .move-note { margin-top: 3px; color: var(--muted); font-size: 11.5px; }
+  .recon-empty { color: var(--muted); font-size: 12px; line-height: 1.5; }
   .preview-head {
     display: flex; flex-wrap: wrap; gap: 8px; align-items: baseline; justify-content: space-between;
     margin-bottom: 9px; color: var(--muted); font-size: 11.5px;
@@ -139,6 +177,15 @@
       </label>
       <span class="stat" id="stat"></span>
     </div>
+  </section>
+
+  <section class="card" id="reconcileCard">
+    <div class="recon-head">
+      <span class="field-label">Сверка сундуков</span>
+      <span class="recon-hint">Малый — 20 стаков × 1000 · Обычный — 100 стаков × 1000. Сундуки определяются по подписи перед тегом предмета.</span>
+    </div>
+    <div class="chest-list" id="chestSummary"></div>
+    <div class="move-block" id="moveBlock"></div>
   </section>
 
   <section class="card">
@@ -286,6 +333,326 @@
       else blocks.push({ type: 'text', text: line });
     });
     return { blocks: blocks, items: items, lines: lines.length };
+  }
+
+  var STACK_SIZE = 1000;
+  var CHEST_LIMITS = {
+    small: { label: 'Малый', stacks: 20 },
+    normal: { label: 'Обычный', stacks: 100 }
+  };
+  var CHEST_TYPES_KEY = 'eon-showoff-chest-types-v1';
+  var chestTypes = {};
+  try {
+    var savedChestTypes = JSON.parse(localStorage.getItem(CHEST_TYPES_KEY) || '{}');
+    if (savedChestTypes && typeof savedChestTypes === 'object' && !Array.isArray(savedChestTypes)) {
+      chestTypes = savedChestTypes;
+    }
+  } catch (err) {}
+
+  function saveChestTypes() {
+    try { localStorage.setItem(CHEST_TYPES_KEY, JSON.stringify(chestTypes)); } catch (err) {}
+  }
+
+  function defaultChestType(name) {
+    if (/мал/i.test(name)) return 'small';
+    if (/обыч|больш/i.test(name)) return 'normal';
+    return 'normal';
+  }
+
+  function chestTypeFor(name) {
+    var type = chestTypes[name];
+    return CHEST_LIMITS[type] ? type : defaultChestType(name);
+  }
+
+  function formatNumber(value) {
+    return Math.round(Number(value) || 0).toLocaleString('ru-RU');
+  }
+
+  function stacksFor(amount) {
+    var value = Math.max(0, Math.floor(Number(amount) || 0));
+    return value > 0 ? Math.ceil(value / STACK_SIZE) : 0;
+  }
+
+  function itemKey(item) {
+    return [item.cat, item.name, item.rarity].join('|').toLowerCase();
+  }
+
+  function collectChests(parsed) {
+    var list = [];
+    var byName = {};
+    parsed.blocks.forEach(function (block) {
+      if (block.type !== 'item' || !block.source) return;
+      var amount = Math.max(0, Math.floor(Number(block.amount) || 0));
+      if (!amount) return;
+      var chest = byName[block.source];
+      if (!chest) {
+        chest = byName[block.source] = { name: block.source, items: new Map() };
+        list.push(chest);
+      }
+      var key = itemKey(block);
+      var prev = chest.items.get(key);
+      if (prev) prev.amount += amount;
+      else chest.items.set(key, { key: key, cat: block.cat, name: block.name, rarity: block.rarity, amount: amount });
+    });
+    return list;
+  }
+
+  function chestUsedStacks(chest) {
+    var stacks = 0;
+    chest.items.forEach(function (entry) { stacks += stacksFor(entry.amount); });
+    return stacks;
+  }
+
+  function chestTotalAmount(chest) {
+    var total = 0;
+    chest.items.forEach(function (entry) { total += entry.amount; });
+    return total;
+  }
+
+  function cloneChestItems(chest) {
+    var map = new Map();
+    chest.items.forEach(function (entry, key) {
+      map.set(key, { cat: entry.cat, name: entry.name, rarity: entry.rarity, amount: entry.amount });
+    });
+    return map;
+  }
+
+  function mapUsedStacks(map) {
+    var stacks = 0;
+    map.forEach(function (entry) { stacks += stacksFor(entry.amount); });
+    return stacks;
+  }
+
+  function computeReconciliation(parsed) {
+    var chestList = collectChests(parsed);
+    var rawLimits = chestList.map(function (chest) {
+      return CHEST_LIMITS[chestTypeFor(chest.name)].stacks;
+    });
+
+    var keys = [];
+    var seen = {};
+    chestList.forEach(function (chest) {
+      chest.items.forEach(function (entry, key) {
+        if (seen[key]) return;
+        seen[key] = true;
+        keys.push(entry);
+      });
+    });
+
+    var desired = [];
+    var hasCommon = false;
+    keys.forEach(function (sample) {
+      var entries = [];
+      chestList.forEach(function (chest, index) {
+        var entry = chest.items.get(sample.key);
+        if (entry && entry.amount > 0) entries.push({ index: index, amount: entry.amount });
+      });
+      if (entries.length < 2) return;
+      hasCommon = true;
+      entries.sort(function (a, b) {
+        if (b.amount !== a.amount) return b.amount - a.amount;
+        var freeA = rawLimits[a.index] - chestUsedStacks(chestList[a.index]);
+        var freeB = rawLimits[b.index] - chestUsedStacks(chestList[b.index]);
+        if (freeB !== freeA) return freeB - freeA;
+        return a.index - b.index;
+      });
+      var dest = entries[0];
+      for (var i = 1; i < entries.length; i++) {
+        desired.push({
+          key: sample.key,
+          item: sample,
+          fromIndex: entries[i].index,
+          toIndex: dest.index,
+          amount: entries[i].amount,
+          cancelled: false
+        });
+      }
+    });
+
+    var finalMaps = chestList.map(cloneChestItems);
+    desired.forEach(function (move) {
+      var source = finalMaps[move.fromIndex].get(move.key);
+      var moved = source ? source.amount : move.amount;
+      if (source) finalMaps[move.fromIndex].delete(move.key);
+      var target = finalMaps[move.toIndex].get(move.key);
+      if (target) target.amount += moved;
+      else finalMaps[move.toIndex].set(move.key, { cat: move.item.cat, name: move.item.name, rarity: move.item.rarity, amount: moved });
+    });
+
+    function restoreMove(move) {
+      var targetMap = finalMaps[move.toIndex];
+      var target = targetMap.get(move.key);
+      if (target) {
+        target.amount -= move.amount;
+        if (target.amount <= 0) targetMap.delete(move.key);
+      }
+      var sourceMap = finalMaps[move.fromIndex];
+      var source = sourceMap.get(move.key);
+      if (source) source.amount += move.amount;
+      else sourceMap.set(move.key, { cat: move.item.cat, name: move.item.name, rarity: move.item.rarity, amount: move.amount });
+    }
+
+    function cancelOneIncoming(chestIndex) {
+      var best = null;
+      var bestDelta = 0;
+      desired.forEach(function (move) {
+        if (move.cancelled || move.toIndex !== chestIndex) return;
+        var target = finalMaps[chestIndex].get(move.key);
+        if (!target) return;
+        var delta = stacksFor(target.amount) - stacksFor(Math.max(0, target.amount - move.amount));
+        if (delta > bestDelta || (delta === bestDelta && delta > 0 && best && move.amount > best.amount)) {
+          best = move;
+          bestDelta = delta;
+        }
+      });
+      if (!best) return false;
+      best.cancelled = true;
+      restoreMove(best);
+      return true;
+    }
+
+    for (var pass = 0; pass <= desired.length; pass++) {
+      var overIndex = -1;
+      for (var ci = 0; ci < chestList.length; ci++) {
+        if (mapUsedStacks(finalMaps[ci]) > rawLimits[ci]) { overIndex = ci; break; }
+      }
+      if (overIndex < 0 || !cancelOneIncoming(overIndex)) break;
+    }
+
+    var active = [];
+    var blocked = [];
+    desired.forEach(function (move) {
+      var fromName = chestList[move.fromIndex].name;
+      var toName = chestList[move.toIndex].name;
+      if (move.cancelled) {
+        var target = finalMaps[move.toIndex].get(move.key);
+        var currentTarget = target ? target.amount : 0;
+        var extra = stacksFor(currentTarget + move.amount) - stacksFor(currentTarget);
+        var free = rawLimits[move.toIndex] - mapUsedStacks(finalMaps[move.toIndex]);
+        blocked.push({
+          fromName: fromName,
+          toName: toName,
+          item: move.item,
+          amount: move.amount,
+          needStacks: Math.max(0, extra),
+          freeStacks: Math.max(0, free)
+        });
+      } else {
+        var destEntry = finalMaps[move.toIndex].get(move.key);
+        active.push({
+          fromName: fromName,
+          toName: toName,
+          item: move.item,
+          amount: move.amount,
+          destAfterAmount: destEntry ? destEntry.amount : move.amount,
+          destAfterStacks: destEntry ? stacksFor(destEntry.amount) : stacksFor(move.amount),
+          freedStacks: stacksFor(move.amount)
+        });
+      }
+    });
+
+    var chests = chestList.map(function (chest, index) {
+      var type = chestTypeFor(chest.name);
+      var used = chestUsedStacks(chest);
+      var afterUsed = mapUsedStacks(finalMaps[index]);
+      return {
+        name: chest.name,
+        type: type,
+        limit: CHEST_LIMITS[type].stacks,
+        used: used,
+        afterUsed: afterUsed,
+        totalAmount: chestTotalAmount(chest),
+        over: used > CHEST_LIMITS[type].stacks,
+        afterOver: afterUsed > CHEST_LIMITS[type].stacks
+      };
+    });
+
+    return { chests: chests, moves: active, blocked: blocked, hasCommon: hasCommon };
+  }
+
+  function renderReconcile(parsed) {
+    var summaryEl = $('#chestSummary');
+    var moveEl = $('#moveBlock');
+    if (!summaryEl || !moveEl) return;
+    var result = computeReconciliation(parsed || parseText(''));
+
+    if (!result.chests.length) {
+      summaryEl.innerHTML = '<div class="recon-empty">Сундуки появятся автоматически из подписей в строках, например «1. Сундук No1 · [Ore] Яхонт [Д] x500».</div>';
+      moveEl.innerHTML = '';
+      return;
+    }
+
+    summaryEl.innerHTML = result.chests.map(function (chest) {
+      var options = Object.keys(CHEST_LIMITS).map(function (key) {
+        var limit = CHEST_LIMITS[key];
+        return '<option value="' + key + '"' + (key === chest.type ? ' selected' : '') + '>' +
+          esc(limit.label) + ' — ' + limit.stacks + ' стаков</option>';
+      }).join('');
+      var free = Math.max(0, chest.limit - chest.used);
+      var afterLine = '';
+      if (chest.used !== chest.afterUsed || chest.afterOver) {
+        afterLine = '<span class="chest-after">После перекладывания: ' +
+          chest.afterUsed + ' / ' + chest.limit + ' стак.' +
+          (chest.afterOver ? ' — не хватает места' : '') + '</span>';
+      }
+      return '<div class="chest-row' + (chest.over || chest.afterOver ? ' over' : '') + '">' +
+        '<span class="chest-name">' + esc(chest.name) + '</span>' +
+        '<label class="chest-type">Тип <select data-chest="' + esc(chest.name) + '">' + options + '</select></label>' +
+        '<span class="chest-meta">' +
+          (chest.over ? 'Переполнен: ' : '') +
+          chest.used + ' / ' + chest.limit + ' стак. · свободно ' + free +
+          ' · предметов: ' + formatNumber(chest.totalAmount) +
+          afterLine +
+        '</span>' +
+        '</div>';
+    }).join('');
+
+    var html = [];
+    if (result.chests.length < 2) {
+      html.push('<div class="recon-empty">Добавьте строки второго сундука — сверка покажет, что и куда переложить.</div>');
+    } else if (!result.hasCommon) {
+      html.push('<div class="recon-empty">Общих предметов в сундуках нет — перекладывать нечего.</div>');
+    } else {
+      if (result.moves.length) {
+        html.push('<div class="move-title">Что переложить</div><div class="move-list">');
+        result.moves.forEach(function (move) {
+          html.push('<div class="move-row">' +
+            '<div class="move-line">' +
+              '<span class="move-route">' + esc(move.fromName) + ' <span class="move-arrow">→</span> ' + esc(move.toName) + '</span>' +
+              '<span class="move-item"><span class="br">[</span><span style="color:' + catColor(move.item.cat) + '">' + esc(move.item.cat) + '</span><span class="br">]</span> ' +
+                esc(move.item.name) +
+                ' <span class="br">[</span><span style="color:' + (RARITY_COLORS[move.item.rarity] || '#c7ccd1') + '">' + esc(move.item.rarity) + '</span><span class="br">]</span></span>' +
+              '<span class="move-amt">x' + formatNumber(move.amount) + '</span>' +
+            '</div>' +
+            '<div class="move-note">В «' + esc(move.toName) + '» станет x' + formatNumber(move.destAfterAmount) +
+              ' (' + move.destAfterStacks + ' стак.), в «' + esc(move.fromName) + '» освободится ' +
+              move.freedStacks + ' стак.</div>' +
+            '</div>');
+        });
+        html.push('</div>');
+      }
+      if (result.blocked.length) {
+        html.push('<div class="move-title" style="margin-top:' + (result.moves.length ? '12px' : '0') + '">Не помещается в лимит</div><div class="move-list">');
+        result.blocked.forEach(function (move) {
+          html.push('<div class="move-row warn">' +
+            '<div class="move-line">' +
+              '<span class="move-route">' + esc(move.fromName) + ' <span class="move-arrow">→</span> ' + esc(move.toName) + '</span>' +
+              '<span class="move-item"><span class="br">[</span><span style="color:' + catColor(move.item.cat) + '">' + esc(move.item.cat) + '</span><span class="br">]</span> ' +
+                esc(move.item.name) +
+                ' <span class="br">[</span><span style="color:' + (RARITY_COLORS[move.item.rarity] || '#c7ccd1') + '">' + esc(move.item.rarity) + '</span><span class="br">]</span></span>' +
+              '<span class="move-amt">x' + formatNumber(move.amount) + '</span>' +
+            '</div>' +
+            '<div class="move-note">Оставить в «' + esc(move.fromName) + '»: в «' + esc(move.toName) +
+              '» не хватает места (нужно +' + move.needStacks + ' стак., свободно ' + move.freeStacks + ').</div>' +
+            '</div>');
+        });
+        html.push('</div>');
+      }
+      if (!result.moves.length && !result.blocked.length) {
+        html.push('<div class="recon-empty">Все общие предметы уже лежат в одном сундуке — перекладывать нечего.</div>');
+      }
+    }
+    moveEl.innerHTML = html.join('');
   }
 
   function measureSegments(measure, segments, baseSize) {
@@ -555,6 +922,7 @@
   var copyBtn = $('#copyBtn');
   var clearBtn = $('#clearBtn');
   var colsSel = $('#colsSel');
+  var chestSummary = $('#chestSummary');
 
   try {
     var savedCols = localStorage.getItem(COLS_KEY);
@@ -567,7 +935,19 @@
   });
 
   sourceText.addEventListener('input', function () {
-    renderPreview(parseText(sourceText.value));
+    var parsed = parseText(sourceText.value);
+    renderPreview(parsed);
+    renderReconcile(parsed);
+  });
+
+  chestSummary.addEventListener('change', function (event) {
+    var target = event.target;
+    if (!target || !target.getAttribute || !target.getAttribute('data-chest')) return;
+    var name = target.getAttribute('data-chest');
+    var type = CHEST_LIMITS[target.value] ? target.value : 'normal';
+    chestTypes[name] = type;
+    saveChestTypes();
+    renderReconcile(parseText(sourceText.value));
   });
 
   window.addEventListener('resize', function () {
@@ -576,7 +956,9 @@
 
   clearBtn.addEventListener('click', function () {
     sourceText.value = '';
-    renderPreview(parseText(''));
+    var parsed = parseText('');
+    renderPreview(parsed);
+    renderReconcile(parsed);
     sourceText.focus();
   });
 
@@ -615,7 +997,9 @@
     }
   });
 
-  renderPreview(parseText(''));
+  var initialParsed = parseText('');
+  renderPreview(initialParsed);
+  renderReconcile(initialParsed);
   if (window.EonTheme) window.EonTheme.bindToggle($('#themeBtn'));
 })();
 </script>
