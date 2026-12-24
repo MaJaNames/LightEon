@@ -900,6 +900,8 @@ button.catalog-item:focus-visible {
   fill: var(--route-arrow); stroke: var(--panel); stroke-width: 3; stroke-linejoin: round;
   paint-order: stroke; filter: drop-shadow(0 1px 2px rgba(0, 0, 0, .28));
 }
+.map-route-arrow-count rect { fill: var(--panel); stroke: var(--route-arrow); stroke-width: 1.5; }
+.map-route-arrow-count text { fill: var(--route-arrow); font: 700 9.5px/1 ui-sans-serif, system-ui, sans-serif; text-anchor: middle; dominant-baseline: central; }
 .map-route-marker circle { fill: var(--accent); stroke: var(--panel); stroke-width: 2; }
 .map-route-marker text { fill: #fff; font: 700 10px/1 ui-sans-serif, system-ui, sans-serif; text-anchor: middle; dominant-baseline: central; }
 .map-route-marker.map-route-pill rect { fill: var(--accent); stroke: var(--panel); stroke-width: 2; }

@@ -2594,15 +2594,58 @@ function mapRouteLinesHTML(route) {
   )).join('')}</g>`;
 }
 
+function mapRouteArrowEdges(route) {
+  const geo = CK.MAP_GEOMETRY;
+  const ids = mapRouteLocationIds(route);
+  const edges = [];
+  const byKey = new Map();
+  for (let i = 1; i < ids.length; i += 1) {
+    const fromId = ids[i - 1];
+    const toId = ids[i];
+    if (!fromId || !toId || fromId === toId) continue;
+    const from = geo.positions[fromId];
+    const to = geo.positions[toId];
+    if (!from || !to) continue;
+    const key = `${fromId}>${toId}`;
+    let edge = byKey.get(key);
+    if (!edge) {
+      edge = { key, fromId, toId, from, to, count: 0 };
+      byKey.set(key, edge);
+      edges.push(edge);
+    }
+    edge.count += 1;
+  }
+  edges.forEach((edge) => {
+    edge.reverse = byKey.has(`${edge.toId}>${edge.fromId}`);
+    const dx = edge.to.x - edge.from.x;
+    const dy = edge.to.y - edge.from.y;
+    const len = Math.hypot(dx, dy) || 1;
+    edge.nx = -dy / len;
+    edge.ny = dx / len;
+    edge.mx = (edge.from.x + edge.to.x) / 2;
+    edge.my = (edge.from.y + edge.to.y) / 2;
+    edge.angle = Math.atan2(dy, dx) * 180 / Math.PI;
+    const shift = edge.reverse ? 8 : 0;
+    edge.arrowX = edge.mx + edge.nx * shift;
+    edge.arrowY = edge.my + edge.ny * shift;
+    const badgeDist = shift + 17;
+    edge.badgeX = edge.mx + edge.nx * badgeDist;
+    edge.badgeY = edge.my + edge.ny * badgeDist;
+    edge.label = `×${edge.count}`;
+    edge.badgeW = Math.max(18, edge.label.length * 6.5 + 10);
+  });
+  return edges;
+}
+
 function mapRouteArrowsHTML(route) {
-  const segments = mapRouteSegments(route || []);
-  if (!segments.length) return '';
-  return `<g class="map-route-arrows" pointer-events="none">${segments.map(({ from, to }) => {
-    const x = (from.x + to.x) / 2;
-    const y = (from.y + to.y) / 2;
-    const angle = Math.atan2(to.y - from.y, to.x - from.x) * 180 / Math.PI;
-    return `<polygon class="map-route-arrow" points="-12,-8 12,0 -12,8" transform="translate(${x.toFixed(1)},${y.toFixed(1)}) rotate(${angle.toFixed(1)})"/>`;
-  }).join('')}</g>`;
+  const edges = mapRouteArrowEdges(route || []);
+  if (!edges.length) return '';
+  return `<g class="map-route-arrows" pointer-events="none">${edges.map((edge) => (
+    `<polygon class="map-route-arrow" points="-12,-8 12,0 -12,8" transform="translate(${edge.arrowX.toFixed(1)},${edge.arrowY.toFixed(1)}) rotate(${edge.angle.toFixed(1)})"/>` +
+    `<g class="map-route-arrow-count" transform="translate(${edge.badgeX.toFixed(1)},${edge.badgeY.toFixed(1)})">` +
+      `<rect x="${(-edge.badgeW / 2).toFixed(1)}" y="-8" width="${edge.badgeW.toFixed(1)}" height="16" rx="8"/>` +
+      `<text y="0.5">${esc(edge.label)}</text></g>`
+  )).join('')}</g>`;
 }
 
 function mapRouteMarkerPillHTML(pos, dx, label, cls) {
@@ -3192,14 +3235,16 @@ function mapExportSvg(selected, route) {
         `stroke="${colors.routeArrow}" stroke-opacity=".86" stroke-width="6" stroke-linecap="round"/>`
       )).join('')}</g>`
     : '';
-  const routeArrows = routeSegments.length
-    ? `<g>${routeSegments.map(({ from, to }) => {
-        const x = (from.x + to.x) / 2;
-        const y = (from.y + to.y) / 2;
-        const angle = Math.atan2(to.y - from.y, to.x - from.x) * 180 / Math.PI;
-        return `<polygon points="-12,-8 12,0 -12,8" transform="translate(${x.toFixed(1)},${y.toFixed(1)}) rotate(${angle.toFixed(1)})" ` +
-          `fill="${colors.routeArrow}" stroke="${colors.bg}" stroke-width="3" stroke-linejoin="round" paint-order="stroke"/>`;
-      }).join('')}</g>`
+  const routeEdges = mapRouteArrowEdges(routeList);
+  const routeArrows = routeEdges.length
+    ? `<g>${routeEdges.map((edge) => (
+        `<polygon points="-12,-8 12,0 -12,8" transform="translate(${edge.arrowX.toFixed(1)},${edge.arrowY.toFixed(1)}) rotate(${edge.angle.toFixed(1)})" ` +
+          `fill="${colors.routeArrow}" stroke="${colors.bg}" stroke-width="3" stroke-linejoin="round" paint-order="stroke"/>` +
+        `<g transform="translate(${edge.badgeX.toFixed(1)},${edge.badgeY.toFixed(1)})">` +
+          `<rect x="${(-edge.badgeW / 2).toFixed(1)}" y="-8" width="${edge.badgeW.toFixed(1)}" height="16" rx="8" ` +
+            `fill="${colors.panel}" stroke="${colors.routeArrow}" stroke-width="1.5"/>` +
+          `<text y="3.4" fill="${colors.routeArrow}" font-family="${MAP_EXPORT_FONT_SANS}" font-size="9.5" font-weight="700" text-anchor="middle">${esc(edge.label)}</text></g>`
+      )).join('')}</g>`
     : '';
   const routeIds = mapRouteLocationIds(routeList);
   const routeMarkers = routeIds.length
