@@ -176,7 +176,9 @@
     let rests = 0;
     let impossible = 0;
     let invalidRests = 0;
-    let hoursSinceRest = 0;
+    // Отдых доступен с самого начала пути; после каждого отдыха — КД MAP_REST_HOURS.
+    // Часы сверх КД не копятся: банка отдыхов нет, после отдыха счётчик всегда с нуля.
+    let hoursSinceRest = MAP_REST_HOURS;
     let current = '';
     const steps = [];
     route.forEach((entry) => {
@@ -208,7 +210,7 @@
       }
       if (entry.type === 'break') {
         breaks += 1;
-        hoursSinceRest += 1;
+        hoursSinceRest = Math.min(MAP_REST_HOURS, hoursSinceRest + 1);
         const before = fatigue;
         fatigue = Math.max(0, fatigue - MAP_FATIGUE_HOUR);
         steps.push({
@@ -219,6 +221,7 @@
       }
       const before = fatigue;
       const available = hoursSinceRest >= MAP_REST_HOURS;
+      const restWait = Math.max(0, MAP_REST_HOURS - hoursSinceRest);
       if (available) {
         rests += 1;
         fatigue = 0;
@@ -227,7 +230,7 @@
         invalidRests += 1;
       }
       steps.push({
-        kind: 'rest', id: current, available, fatigueBefore: before, fatigueAfter: fatigue,
+        kind: 'rest', id: current, available, restWait, fatigueBefore: before, fatigueAfter: fatigue,
         hoursSinceRest
       });
     });

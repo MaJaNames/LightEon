@@ -2728,7 +2728,7 @@ function mapRouteStepsHTML(calc) {
     if (step.kind === 'rest') {
       return step.available
         ? `<li>Отдых в ${esc(mapHexName(step.id))}: (+) ${fmt(step.fatigueBefore)} → 0</li>`
-        : `<li class="is-warn">Отдых в ${esc(mapHexName(step.id))} недоступен: нужно ${fmt(CK.MAP_REST_HOURS || 6)} ч с начала пути или прошлого отдыха</li>`;
+        : `<li class="is-warn">Отдых в ${esc(mapHexName(step.id))} недоступен: КД ещё ${fmt(step.restWait)} ч (после отдыха — ${fmt(CK.MAP_REST_HOURS || 6)} ч)</li>`;
     }
     return '';
   }).join('');
@@ -2741,8 +2741,8 @@ function mapRouteSummaryHTML(selected, route) {
   const affected = stats.filter((entry) => entry.count > 0).length;
   const restHours = CK.MAP_REST_HOURS || 6;
   const restTitle = calc.restReady
-    ? 'Отдых: полностью сбрасывает накопление (+)'
-    : `Отдых доступен после ${fmt(restHours)} ч с начала пути или прошлого отдыха; осталось ${fmt(calc.restWait)} ч`;
+    ? `Отдых: полностью сбрасывает накопление (+)${calc.rests ? `; после отдыха КД ${fmt(restHours)} ч` : `, доступен с начала пути; далее КД ${fmt(restHours)} ч`}`
+    : `Отдых на КД ещё ${fmt(calc.restWait)} ч (после отдыха — ${fmt(restHours)} ч, 1 перерыв = 1 ч)`;
   const actions = route.length
     ? `<div class="map-route-actions">
         <button class="map-clear" type="button" data-act="maprouterest"${calc.restReady ? '' : ' disabled'} title="${esc(restTitle)}">Отдых</button>
@@ -2775,11 +2775,11 @@ function mapRouteSummaryHTML(selected, route) {
     metaParts.push(`(+): ${fmt(calc.startFatigue)} → ${fmt(calc.finalFatigue)}`);
     if (calc.breaks) metaParts.push(`перерывов: ${fmt(calc.breaks)} ч`);
     if (calc.rests) metaParts.push(`отдых: ${fmt(calc.rests)}`);
-    metaParts.push(calc.restReady ? 'отдых доступен' : `до отдыха: ${fmt(calc.restWait)} ч`);
+    metaParts.push(calc.restReady ? 'отдых доступен' : `КД отдыха: ${fmt(calc.restWait)} ч`);
     if (stats.length) metaParts.push(`затронуто ресурсов: ${fmt(affected)} из ${fmt(stats.length)}`);
     metaParts.push('сохраняется в браузере');
   } else {
-    metaParts.push(`1–4 ЗС за переход в зависимости от текущего (+) · отдых раз в ${fmt(restHours)} ч`);
+    metaParts.push(`1–4 ЗС за переход в зависимости от текущего (+) · отдых доступен сразу, далее раз в ${fmt(restHours)} ч`);
     metaParts.push('сохраняется в браузере');
   }
   const warnings = [];
@@ -2787,7 +2787,7 @@ function mapRouteSummaryHTML(selected, route) {
     warnings.push(`<div class="map-route-warn">⚠ Переход при (+) 100 невозможен${calc.impossible > 1 ? ` (${fmt(calc.impossible)} шт.)` : ''}. Поставьте перерыв (1 ч = −${fmt(CK.MAP_FATIGUE_HOUR || 10)} (+)) или отдых.</div>`);
   }
   if (calc.invalidRests) {
-    warnings.push(`<div class="map-route-warn">⚠ Отдых доступен только раз в ${fmt(restHours)} ч — лишние метки не сработали.</div>`);
+    warnings.push(`<div class="map-route-warn">⚠ Отдых после первого доступен раз в ${fmt(restHours)} ч — лишние метки не сработали.</div>`);
   }
   return `<section class="map-route-summary" data-map-route-summary aria-label="Итоги маршрута">
     <div class="map-route-summary-head">
@@ -2808,10 +2808,13 @@ function mapRouteCopyText(route) {
   if (!calc.steps.length) return '';
   const lines = [
     `Маршрут: переходов ${fmt(calc.moves)}, требуется ЗС: ${fmt(calc.totalZS)}`,
-    `Атрибут: ${calc.attr.label} (прибавка (+) +${fmt(calc.attr.gain)} за переход), стартовое (+): ${fmt(calc.startFatigue)}, итоговое (+): ${fmt(calc.finalFatigue)}`
+    `Атрибут: ${calc.attr.label} (прибавка (+) +${fmt(calc.attr.gain)} за переход), стартовое ДУ: ${fmt(calc.startFatigue)}, итоговое ДУ: ${fmt(calc.finalFatigue)}`
   ];
-  if (calc.breaks || calc.rests) {
-    lines.push(`Перерывов: ${fmt(calc.breaks)} ч, отдых: ${fmt(calc.rests)}`);
+  if (calc.breaks || calc.rests || !calc.restReady) {
+    const restLine = calc.restReady
+      ? 'отдых доступен'
+      : `КД отдыха: ещё ${fmt(calc.restWait)} ч`;
+    lines.push(`Перерывов: ${fmt(calc.breaks)} ч, отдых: ${fmt(calc.rests)}, ${restLine} (КД после отдыха — ${fmt(CK.MAP_REST_HOURS || 6)} ч)`);
   }
   if (calc.impossible) lines.push(`Невозможных переходов при (+) 100: ${fmt(calc.impossible)}`);
   const locationCount = mapRouteLocationIds(list).length;
@@ -2831,7 +2834,7 @@ function mapRouteCopyText(route) {
     } else if (step.kind === 'rest') {
       lines.push(step.available
         ? `   • Отдых в ${mapHexName(step.id)}: (+) ${fmt(step.fatigueBefore)}→0`
-        : `   • Отдых в ${mapHexName(step.id)} недоступен (нужно ${fmt(CK.MAP_REST_HOURS || 6)} ч)`);
+        : `   • Отдых в ${mapHexName(step.id)} недоступен (КД ещё ${fmt(step.restWait)} ч)`);
     }
   });
   const stats = mapRouteAffected(mapSelectedList(), list).filter((entry) => entry.count > 0);
@@ -2898,7 +2901,7 @@ function mapRouteAddRest() {
     return;
   }
   if (!calc.restReady) {
-    toast(`Отдых доступен через ${fmt(calc.restWait)} ч (1 перерыв = 1 ч)`);
+    toast(`Отдых на КД: доступен через ${fmt(calc.restWait)} ч (1 перерыв = 1 ч)`);
     return;
   }
   route.push({ type: 'rest', id: calc.currentLocation });
@@ -3105,6 +3108,7 @@ function mapExportColors() {
     accentSoft: mapExportCssVar('--accent-soft', '#f0e3d2'),
     accentInk: mapExportCssVar('--accent-ink', '#6b431f'),
     good: mapExportCssVar('--good', '#3f7a4f'),
+    danger: mapExportCssVar('--danger', '#a44235'),
     routeArrow: mapExportCssVar('--route-arrow', '#d62828')
   };
 }
@@ -3322,22 +3326,100 @@ function mapExportSvg(selected, route) {
     `${lines}${routeLines}${hexes}${routeArrows}${routeMarkers}${routeEvents}</svg>`;
 }
 
-function mapExportLayout(selected) {
+function mapExportRouteSummary(calc, selected, route) {
+  if (!Array.isArray(route) || !route.length || !calc) return null;
+  const attr = calc.attr || { label: 'Тело', gain: 10 };
+  const restHours = CK.MAP_REST_HOURS || 6;
+  const parts = [
+    `Требуется ЗС: ${fmt(calc.totalZS)}`,
+    `Текущее ДУ: ${fmt(calc.startFatigue)} → итоговое: ${fmt(calc.finalFatigue)}`,
+    `Атрибут: ${attr.label} (+${fmt(attr.gain)} к ДУ за переход)`
+  ];
+  const restLine = [
+    `Переходов: ${fmt(calc.moves)}`,
+    `Перерывов: ${fmt(calc.breaks)} ч`,
+    `Отдых: ${fmt(calc.rests)}`,
+    calc.restReady ? `отдых доступен (КД ${fmt(restHours)} ч после отдыха)` : `КД отдыха: ещё ${fmt(calc.restWait)} ч из ${fmt(restHours)} ч`
+  ];
+  if (Array.isArray(selected) && selected.length) {
+    const stats = mapRouteAffected(selected, route);
+    const affected = stats.filter((entry) => entry.count > 0).length;
+    restLine.push(`затронуто ресурсов: ${fmt(affected)} из ${fmt(stats.length)}`);
+  }
+  parts.push(restLine.join(' · '));
+  const warnings = [];
+  if (calc.impossible) warnings.push(`невозможных переходов: ${fmt(calc.impossible)}`);
+  if (calc.invalidRests) warnings.push(`лишних меток отдыха: ${fmt(calc.invalidRests)}`);
+  return {
+    lines: parts,
+    warning: warnings.length ? `⚠ ${warnings.join(' · ')}` : ''
+  };
+}
+
+function mapExportRouteSteps(calc) {
+  if (!calc || !Array.isArray(calc.steps) || !calc.steps.length) return [];
+  const rows = [];
+  let locNum = 0;
+  calc.steps.forEach((step) => {
+    if (step.kind === 'start') {
+      locNum += 1;
+      rows.push({ text: `${locNum}. ${mapHexName(step.id)} — старт · ДУ ${fmt(step.fatigueBefore)}`, tone: 'ink' });
+    } else if (step.kind === 'move') {
+      locNum += 1;
+      rows.push(step.impossible
+        ? { text: `${locNum}. ${mapHexName(step.to)} — переход невозможен (ДУ 100)`, tone: 'danger' }
+        : { text: `${locNum}. ${mapHexName(step.to)} — ${fmt(step.cost)} ЗС · ДУ ${fmt(step.fatigueBefore)} → ${fmt(step.fatigueAfter)}`, tone: 'ink' });
+    } else if (step.kind === 'break') {
+      rows.push({
+        text: `• Перерыв в ${mapHexName(step.id)}: 1 ч · ДУ ${fmt(step.fatigueBefore)} → ${fmt(step.fatigueAfter)}`,
+        tone: 'muted', indent: true
+      });
+    } else if (step.kind === 'rest') {
+      rows.push(step.available
+        ? { text: `• Отдых в ${mapHexName(step.id)}: ДУ ${fmt(step.fatigueBefore)} → 0`, tone: 'good', indent: true }
+        : { text: `• Отдых в ${mapHexName(step.id)} недоступен: КД ещё ${fmt(step.restWait)} ч`, tone: 'danger', indent: true });
+    }
+  });
+  const limit = 80;
+  if (rows.length > limit) {
+    const rest = rows.length - limit;
+    return rows.slice(0, limit).concat([{ text: `… и ещё ${fmt(rest)} шагов маршрута`, tone: 'muted', indent: true }]);
+  }
+  return rows;
+}
+
+function mapExportLayout(selected, route, routeCalc) {
   const geo = CK.MAP_GEOMETRY;
   const width = Math.ceil(geo.width);
   const height = Math.ceil(geo.height);
   const padX = 26;
-  const headerH = 66;
+  const routeList = Array.isArray(route) ? route : [];
+  const routeSummary = mapExportRouteSummary(routeCalc, selected, routeList);
+  const summaryTop = 62;
+  const summaryLineH = 18;
+  const summaryLineCount = routeSummary ? routeSummary.lines.length + (routeSummary.warning ? 1 : 0) : 0;
+  const summaryH = routeSummary ? 22 + summaryLineCount * summaryLineH : 0;
+  const mapTop = routeSummary ? summaryTop + summaryH + 12 : 66;
+  const headerH = mapTop;
   const count = selected.length;
   const cols = count === 0 ? 1 : (count <= 8 ? 1 : (count <= 24 ? 2 : 3));
   const rows = count ? Math.ceil(count / cols) : 0;
   const rowH = 28;
-  const legendTop = headerH + height + 16;
+  const legendTop = mapTop + height + 16;
   const legendTitleH = count ? 26 : 0;
   const legendH = count ? legendTitleH + rows * rowH + 8 : 32;
+  const steps = routeSummary ? mapExportRouteSteps(routeCalc) : [];
+  const stepTitleH = steps.length ? 26 : 0;
+  const stepRowH = 18;
+  const stepsTop = legendTop + legendH + (steps.length ? 10 : 0);
+  const stepsH = steps.length ? stepTitleH + steps.length * stepRowH + 8 : 0;
+  const contentBottom = steps.length ? stepsTop + stepsH : legendTop + legendH;
   return {
-    width, height, headerH, legendTop, legendTitleH, rowH,
-    cols, rows, padX, totalHeight: legendTop + legendH + 10
+    width, height, headerH, mapTop, legendTop, legendTitleH, rowH,
+    cols, rows, padX,
+    routeSummary, summaryTop, summaryH, summaryLineH,
+    steps, stepsTop, stepTitleH, stepRowH,
+    totalHeight: contentBottom + 10
   };
 }
 
@@ -3381,10 +3463,10 @@ async function mapExportImageBlob(canvas, preferWebp) {
 }
 
 async function mapExportCanvas(selected, route) {
-  const layout = mapExportLayout(selected);
   const colors = mapExportColors();
   const routeList = Array.isArray(route) ? route : [];
   const routeCalc = mapRouteCalc(routeList);
+  const layout = mapExportLayout(selected, routeList, routeCalc);
   const scale = 2;
   const canvas = document.createElement('canvas');
   canvas.width = Math.ceil(layout.width * scale);
@@ -3396,7 +3478,7 @@ async function mapExportCanvas(selected, route) {
   ctx.fillRect(0, 0, layout.width, layout.totalHeight);
 
   const img = await mapExportSvgImage(mapExportSvg(selected, routeList));
-  ctx.drawImage(img, 0, layout.headerH, layout.width, layout.height);
+  ctx.drawImage(img, 0, layout.mapTop, layout.width, layout.height);
 
   const now = new Date();
   const date = `${String(now.getDate()).padStart(2, '0')}.${String(now.getMonth() + 1).padStart(2, '0')}.${now.getFullYear()}`;
@@ -3415,7 +3497,36 @@ async function mapExportCanvas(selected, route) {
     : (routeList.length ? `Маршрут: ${fmt(routeCalc.totalZS)} ЗС${routeCalc.impossible ? ` (невозможно: ${fmt(routeCalc.impossible)})` : ''} · ${date}` : `Ресурсы не выбраны · ${date}`);
   ctx.fillText(subtitle, layout.padX, 50);
 
-  const dividerY = layout.headerH + layout.height + 8;
+  if (layout.routeSummary) {
+    const panelX = layout.padX;
+    const panelY = layout.summaryTop;
+    const panelW = layout.width - layout.padX * 2;
+    const panelH = layout.summaryH;
+    mapExportRoundRect(ctx, panelX, panelY, panelW, panelH, 10);
+    ctx.fillStyle = colors.elev;
+    ctx.fill();
+    ctx.strokeStyle = colors.line;
+    ctx.lineWidth = 1;
+    ctx.stroke();
+    ctx.fillStyle = colors.accent;
+    ctx.fillRect(panelX + 1, panelY + 9, 3.5, panelH - 18);
+    const textX = panelX + 16;
+    const maxTextW = panelW - 28;
+    let textY = panelY + 11 + 13;
+    layout.routeSummary.lines.forEach((line, index) => {
+      ctx.font = index < 2 ? `600 12px ${MAP_EXPORT_FONT_SANS}` : `12px ${MAP_EXPORT_FONT_SANS}`;
+      ctx.fillStyle = index < 2 ? colors.ink : colors.muted;
+      ctx.fillText(mapExportFitText(ctx, line, maxTextW), textX, textY);
+      textY += layout.summaryLineH;
+    });
+    if (layout.routeSummary.warning) {
+      ctx.font = `600 12px ${MAP_EXPORT_FONT_SANS}`;
+      ctx.fillStyle = colors.danger;
+      ctx.fillText(mapExportFitText(ctx, layout.routeSummary.warning, maxTextW), textX, textY);
+    }
+  }
+
+  const dividerY = layout.mapTop + layout.height + 8;
   ctx.strokeStyle = colors.line;
   ctx.lineWidth = 1;
   ctx.beginPath();
@@ -3424,95 +3535,123 @@ async function mapExportCanvas(selected, route) {
   ctx.stroke();
 
   if (!selected.length) {
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'alphabetic';
     ctx.fillStyle = colors.muted;
     ctx.font = `12px ${MAP_EXPORT_FONT_SANS}`;
-    ctx.fillText('Отметьте ресурсы на карте — они появятся здесь с номерами, редкостью и шансом.', layout.padX, layout.legendTop + 19);
-    return canvas;
+    ctx.fillText(
+      routeList.length
+        ? 'Ресурсы не выбраны — на карте показан только маршрут. Отметьте ресурсы, чтобы добавить их в легенду.'
+        : 'Отметьте ресурсы на карте — они появятся здесь с номерами, редкостью и шансом.',
+      layout.padX,
+      layout.legendTop + 19
+    );
+  } else {
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'alphabetic';
+    ctx.fillStyle = colors.ink;
+    ctx.font = `600 13px ${MAP_EXPORT_FONT_SANS}`;
+    ctx.fillText(
+      routeList.length
+        ? `Ресурсы на карте · сколько раз затронет маршрут (${fmt(routeCalc.totalZS)} ЗС${routeCalc.impossible ? `, невозможно: ${fmt(routeCalc.impossible)}` : ''})`
+        : 'Ресурсы на карте · редкость и шанс',
+      layout.padX,
+      layout.legendTop + 18
+    );
+
+    const gap = 16;
+    const colW = (layout.width - layout.padX * 2 - gap * (layout.cols - 1)) / layout.cols;
+    const startY = layout.legendTop + layout.legendTitleH;
+    const routeCounts = routeList.length
+      ? new Map(mapRouteAffected(selected, routeList).map(({ item, count }) => [item.key, count]))
+      : null;
+
+    selected.forEach((item, index) => {
+      const col = Math.floor(index / layout.rows);
+      const row = index % layout.rows;
+      const x = layout.padX + col * (colW + gap);
+      const cy = startY + row * layout.rowH + layout.rowH / 2 - 1;
+
+      ctx.beginPath();
+      ctx.arc(x + 9, cy, 8.5, 0, Math.PI * 2);
+      ctx.fillStyle = item.color;
+      ctx.fill();
+      ctx.fillStyle = '#ffffff';
+      ctx.font = '700 9px ui-monospace, Consolas, monospace';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(String(item.num), x + 9, cy + 0.5);
+
+      const rarityName = mapRarityText(item.entry.rarity);
+      const chanceText = mapChanceText(item.entry);
+      const tagInfo = CK.resourceTagInfo ? CK.resourceTagInfo(item.entry) : null;
+      const tagText = tagInfo ? tagInfo.label : '';
+      const tagW = tagText ? mapExportPillWidth(ctx, tagText, MAP_EXPORT_PILL_FONT_TAG) : 0;
+      const rarityW = rarityName ? mapExportPillWidth(ctx, rarityName, MAP_EXPORT_PILL_FONT_RARITY) : 0;
+      const chanceW = chanceText ? mapExportPillWidth(ctx, chanceText, MAP_EXPORT_PILL_FONT_CHANCE) : 0;
+      const pillGaps = (tagW ? 1 : 0) + (rarityW ? 1 : 0) + (chanceW ? 1 : 0);
+      const tagsW = tagW + rarityW + chanceW + Math.max(0, pillGaps - 1) * MAP_EXPORT_PILL_GAP;
+
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.font = `600 12px ${MAP_EXPORT_FONT_SANS}`;
+      const nameMax = Math.max(40, colW - 22 - (tagsW ? 8 : 0) - tagsW);
+      const displayName = routeCounts
+        ? `${item.entry.name} ×${routeCounts.get(item.key) || 0}`
+        : item.entry.name;
+      const name = mapExportFitText(ctx, displayName, nameMax);
+      ctx.fillStyle = colors.ink;
+      ctx.fillText(name, x + 22, cy + 0.5);
+
+      let tagX = x + colW - tagsW;
+      if (tagText) {
+        mapExportDrawPill(ctx, tagX, cy, tagW, tagText, {
+          fill: mapExportMix(tagInfo.color, colors.bg, 0.15),
+          stroke: mapExportMix(tagInfo.color, colors.bg, 0.48),
+          text: mapExportMix(tagInfo.color, colors.ink, 0.68),
+          font: MAP_EXPORT_PILL_FONT_TAG
+        });
+        tagX += tagW + (rarityW || chanceW ? MAP_EXPORT_PILL_GAP : 0);
+      }
+      if (rarityName) {
+        const color = mapRarityColor(item.entry.rarity) || colors.muted;
+        mapExportDrawPill(ctx, tagX, cy, rarityW, rarityName, {
+          fill: mapExportMix(color, colors.bg, 0.16),
+          stroke: mapExportMix(color, colors.bg, 0.52),
+          text: mapExportMix(color, colors.ink, 0.62),
+          font: MAP_EXPORT_PILL_FONT_RARITY
+        });
+        tagX += rarityW + (chanceText ? MAP_EXPORT_PILL_GAP : 0);
+      }
+      if (chanceText) {
+        mapExportDrawPill(ctx, tagX, cy, chanceW, chanceText, {
+          fill: colors.accentSoft,
+          stroke: mapExportMix(colors.accent, colors.bg, 0.45),
+          text: colors.accentInk,
+          font: MAP_EXPORT_PILL_FONT_CHANCE
+        });
+      }
+    });
   }
 
-  ctx.fillStyle = colors.ink;
-  ctx.font = `600 13px ${MAP_EXPORT_FONT_SANS}`;
-  ctx.fillText(
-    routeList.length
-      ? `Ресурсы на карте · сколько раз затронет маршрут (${fmt(routeCalc.totalZS)} ЗС${routeCalc.impossible ? `, невозможно: ${fmt(routeCalc.impossible)}` : ''})`
-      : 'Ресурсы на карте · редкость и шанс',
-    layout.padX,
-    layout.legendTop + 18
-  );
-
-  const gap = 16;
-  const colW = (layout.width - layout.padX * 2 - gap * (layout.cols - 1)) / layout.cols;
-  const startY = layout.legendTop + layout.legendTitleH;
-  const routeCounts = routeList.length
-    ? new Map(mapRouteAffected(selected, routeList).map(({ item, count }) => [item.key, count]))
-    : null;
-
-  selected.forEach((item, index) => {
-    const col = Math.floor(index / layout.rows);
-    const row = index % layout.rows;
-    const x = layout.padX + col * (colW + gap);
-    const cy = startY + row * layout.rowH + layout.rowH / 2 - 1;
-
-    ctx.beginPath();
-    ctx.arc(x + 9, cy, 8.5, 0, Math.PI * 2);
-    ctx.fillStyle = item.color;
-    ctx.fill();
-    ctx.fillStyle = '#ffffff';
-    ctx.font = '700 9px ui-monospace, Consolas, monospace';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(String(item.num), x + 9, cy + 0.5);
-
-    const rarityName = mapRarityText(item.entry.rarity);
-    const chanceText = mapChanceText(item.entry);
-    const tagInfo = CK.resourceTagInfo ? CK.resourceTagInfo(item.entry) : null;
-    const tagText = tagInfo ? tagInfo.label : '';
-    const tagW = tagText ? mapExportPillWidth(ctx, tagText, MAP_EXPORT_PILL_FONT_TAG) : 0;
-    const rarityW = rarityName ? mapExportPillWidth(ctx, rarityName, MAP_EXPORT_PILL_FONT_RARITY) : 0;
-    const chanceW = chanceText ? mapExportPillWidth(ctx, chanceText, MAP_EXPORT_PILL_FONT_CHANCE) : 0;
-    const pillGaps = (tagW ? 1 : 0) + (rarityW ? 1 : 0) + (chanceW ? 1 : 0);
-    const tagsW = tagW + rarityW + chanceW + Math.max(0, pillGaps - 1) * MAP_EXPORT_PILL_GAP;
-
+  if (layout.steps.length) {
+    const stepsTop = layout.stepsTop;
     ctx.textAlign = 'left';
-    ctx.textBaseline = 'middle';
-    ctx.font = `600 12px ${MAP_EXPORT_FONT_SANS}`;
-    const nameMax = Math.max(40, colW - 22 - (tagsW ? 8 : 0) - tagsW);
-    const displayName = routeCounts
-      ? `${item.entry.name} ×${routeCounts.get(item.key) || 0}`
-      : item.entry.name;
-    const name = mapExportFitText(ctx, displayName, nameMax);
+    ctx.textBaseline = 'alphabetic';
     ctx.fillStyle = colors.ink;
-    ctx.fillText(name, x + 22, cy + 0.5);
-
-    let tagX = x + colW - tagsW;
-    if (tagText) {
-      mapExportDrawPill(ctx, tagX, cy, tagW, tagText, {
-        fill: mapExportMix(tagInfo.color, colors.bg, 0.15),
-        stroke: mapExportMix(tagInfo.color, colors.bg, 0.48),
-        text: mapExportMix(tagInfo.color, colors.ink, 0.68),
-        font: MAP_EXPORT_PILL_FONT_TAG
-      });
-      tagX += tagW + (rarityW || chanceW ? MAP_EXPORT_PILL_GAP : 0);
-    }
-    if (rarityName) {
-      const color = mapRarityColor(item.entry.rarity) || colors.muted;
-      mapExportDrawPill(ctx, tagX, cy, rarityW, rarityName, {
-        fill: mapExportMix(color, colors.bg, 0.16),
-        stroke: mapExportMix(color, colors.bg, 0.52),
-        text: mapExportMix(color, colors.ink, 0.62),
-        font: MAP_EXPORT_PILL_FONT_RARITY
-      });
-      tagX += rarityW + (chanceText ? MAP_EXPORT_PILL_GAP : 0);
-    }
-    if (chanceText) {
-      mapExportDrawPill(ctx, tagX, cy, chanceW, chanceText, {
-        fill: colors.accentSoft,
-        stroke: mapExportMix(colors.accent, colors.bg, 0.45),
-        text: colors.accentInk,
-        font: MAP_EXPORT_PILL_FONT_CHANCE
-      });
-    }
-  });
+    ctx.font = `600 13px ${MAP_EXPORT_FONT_SANS}`;
+    ctx.fillText('Шаги маршрута', layout.padX, stepsTop + 18);
+    let stepY = stepsTop + layout.stepTitleH + 12;
+    layout.steps.forEach((row) => {
+      const x = layout.padX + (row.indent ? 16 : 0);
+      ctx.font = row.tone === 'danger' ? `600 12px ${MAP_EXPORT_FONT_SANS}` : `12px ${MAP_EXPORT_FONT_SANS}`;
+      ctx.fillStyle = row.tone === 'danger'
+        ? colors.danger
+        : (row.tone === 'good' ? colors.good : (row.tone === 'muted' ? colors.muted : colors.ink));
+      ctx.fillText(mapExportFitText(ctx, row.text, layout.width - layout.padX * 2 - (row.indent ? 16 : 0)), x, stepY);
+      stepY += layout.stepRowH;
+    });
+  }
 
   return canvas;
 }
@@ -3769,8 +3908,8 @@ function renderMap(options) {
             </label>
             ${routeSettingsHTML}
             <span class="map-route-tip">${state.mapRouteMode
-              ? `Клик по гексу продолжает маршрут; повторный клик по текущей локации — перерыв на 1 час (−${fmt(CK.MAP_FATIGUE_HOUR || 10)} (+)). ПКМ по гексу — отменить ход к нему или убрать привал. Отдых доступен раз в ${fmt(CK.MAP_REST_HOURS || 6)} ч и сбрасывает (+). Список ресурсов локации — кнопкой «☰ Локации».`
-              : 'Отдельный режим: включите галочку и кликайте по гексам, чтобы проложить путь. Стоимость перехода зависит от накопления (+); повторный клик по текущей локации ставит перерыв, ПКМ по гексу отменяет ход к нему или привал.'}</span>
+              ? `Клик по гексу продолжает маршрут; повторный клик по текущей локации — перерыв на 1 час (−${fmt(CK.MAP_FATIGUE_HOUR || 10)} (+)). ПКМ по гексу — отменить ход к нему или убрать привал. Отдых доступен с начала пути, затем раз в ${fmt(CK.MAP_REST_HOURS || 6)} ч; сбрасывает (+). Список ресурсов локации — кнопкой «☰ Локации».`
+              : 'Отдельный режим: включите галочку и кликайте по гексам, чтобы проложить путь. Стоимость перехода зависит от накопления (+); повторный клик по текущей локации ставит перерыв, ПКМ по гексу отменяет ход к нему или привал. Отдых доступен сразу, после него — КД 6 ч.'}</span>
           </div>
           <div class="map-bulk">
             <button class="btn ghost small" type="button" data-act="mapmarkview"${canMarkView ? '' : ' disabled'} title="Отметить на карте ресурсы рецептов, отмеченных «★ В сводке». Ресурсы, доступные везде, не отмечаются.">Отметить всё в выборке</button>
