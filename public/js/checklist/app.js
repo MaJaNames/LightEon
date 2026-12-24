@@ -3633,7 +3633,7 @@ function renderMap(options) {
           )).join('')}</select>
         </label>
         <label class="map-route-field" for="mapRouteFatigue">
-          <span>Текущее (+)</span>
+          <span>Текущее ДУ</span>
           <input id="mapRouteFatigue" type="number" inputmode="numeric" min="0" max="${CK.MAP_FATIGUE_MAX || 100}" step="1" value="${fmt(state.mapRouteFatigue || 0)}" title="Текущее накопление Reverse Stamina (+) перед началом маршрута; при 100 переход невозможен">
         </label>
       </div>`
