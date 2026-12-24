@@ -2935,6 +2935,201 @@ function mapRouteCancelToHex(hexId) {
   return true;
 }
 
+function mapRouteSlotsList() {
+  return Array.isArray(state.mapRouteSlots) ? state.mapRouteSlots : [];
+}
+
+function mapRouteSlotMeta(slot) {
+  const route = Array.isArray(slot.route) ? slot.route : [];
+  const calc = CK.mapRouteCalc
+    ? CK.mapRouteCalc(route, slot.attr, slot.fatigue)
+    : mapRouteCalc(route);
+  const ids = mapRouteLocationIds(route);
+  const start = ids.length ? mapHexName(ids[0]) : '';
+  const end = ids.length > 1 ? mapHexName(ids[ids.length - 1]) : '';
+  const pathText = end && end !== start ? `${start} → ${end}` : start;
+  const parts = [pathText];
+  if (calc) {
+    parts.push(`ДУ ${fmt(calc.startFatigue)} → ${fmt(calc.finalFatigue)} (${calc.attr.label})`);
+    parts.push(`${fmt(calc.totalZS)} ЗС`);
+    parts.push(`${fmt(calc.moves)} ${plural(calc.moves, 'переход', 'перехода', 'переходов')}`);
+    if (calc.breaks) parts.push(`перерывов: ${fmt(calc.breaks)}`);
+    if (calc.rests) parts.push(`отдых: ${fmt(calc.rests)}`);
+    if (calc.impossible) parts.push(`невозможно: ${fmt(calc.impossible)}`);
+  }
+  return parts.filter(Boolean).join(' · ');
+}
+
+function mapRouteSlotMatches(slot, route) {
+  if (!slot) return false;
+  const current = Array.isArray(route) ? route : mapRouteList();
+  return JSON.stringify(slot.route || []) === JSON.stringify(current) &&
+    (slot.attr || 'body') === (state.mapRouteAttr || 'body') &&
+    Number(slot.fatigue || 0) === Number(state.mapRouteFatigue || 0);
+}
+
+function mapRouteDefaultSlotName(route) {
+  const ids = mapRouteLocationIds(route || mapRouteList());
+  if (!ids.length) return '';
+  const start = mapHexName(ids[0]);
+  const end = mapHexName(ids[ids.length - 1]);
+  const base = ids.length > 1 && end !== start ? `${start} → ${end}` : start;
+  return base.slice(0, 60);
+}
+
+function mapRouteSlotsHTML(route) {
+  const routeList = Array.isArray(route) ? route : mapRouteList();
+  const slots = mapRouteSlotsList();
+  if (!slots.length && !routeList.length && !state.mapRouteMode) return '';
+  const rows = slots.length
+    ? slots.map((slot) => {
+        const active = mapRouteSlotMatches(slot, routeList);
+        return `<div class="map-route-slot${active ? ' is-current' : ''}" data-slot-id="${esc(slot.id)}">
+          <div class="map-route-slot-info">
+            <b class="map-route-slot-name">${esc(slot.name)}</b>
+            <span class="map-route-slot-meta">${esc(mapRouteSlotMeta(slot))}</span>
+          </div>
+          <div class="map-route-slot-actions">
+            <button class="map-clear" type="button" data-act="maprouteslotload" data-slot-id="${esc(slot.id)}" title="Загрузить маршрут «${esc(slot.name)}»">Загрузить</button>
+            <button class="map-clear map-route-slot-del" type="button" data-act="maprouteslotdelete" data-slot-id="${esc(slot.id)}" title="Удалить слот «${esc(slot.name)}»" aria-label="Удалить слот «${esc(slot.name)}»">✕</button>
+          </div>
+        </div>`;
+      }).join('')
+    : '<div class="map-route-empty">Слотов пока нет. Проложите маршрут и нажмите «Сохранить в слот».</div>';
+  return `<section class="map-route-slots" data-map-route-slots aria-label="Сохранённые маршруты">
+    <div class="map-route-slots-head">
+      <h4>Сохранённые маршруты</h4>
+      <span class="map-route-slots-count">${slots.length ? `${fmt(slots.length)} ${plural(slots.length, 'слот', 'слота', 'слотов')}` : 'пусто'}</span>
+      <button class="map-clear" type="button" data-act="maproutesave"${routeList.length ? '' : ' disabled'} title="${routeList.length ? 'Сохранить текущий маршрут в слот с именем' : 'Сначала проложите маршрут'}">💾 Сохранить в слот</button>
+    </div>
+    ${slots.length ? `<div class="map-route-slots-list">${rows}</div>` : rows}
+  </section>`;
+}
+
+function mapRouteSlotSave(rawName) {
+  const name = String(rawName || '').replace(/\s+/g, ' ').trim().slice(0, 60);
+  if (!name) return { error: 'Укажите имя слота.' };
+  const route = CK.mapNormalizeRoute ? CK.mapNormalizeRoute(mapRouteList()) : mapRouteList().slice();
+  if (!route.length) return { error: 'Сначала проложите маршрут.' };
+  const slots = mapRouteSlotsList().slice();
+  const key = name.toLowerCase();
+  const idx = slots.findIndex((slot) => String(slot.name || '').trim().toLowerCase() === key);
+  if (idx < 0 && slots.length >= 30) {
+    return { error: 'Достигнут лимит 30 слотов — удалите лишние.' };
+  }
+  const attrIds = (CK.MAP_FATIGUE_ATTRS || []).map((attr) => attr.id);
+  const attr = attrIds.includes(state.mapRouteAttr)
+    ? state.mapRouteAttr
+    : (attrIds[0] || 'body');
+  const fatigue = CK.mapFatigueClamp
+    ? CK.mapFatigueClamp(state.mapRouteFatigue)
+    : Math.max(0, Math.min(100, Math.round(Number(state.mapRouteFatigue) || 0)));
+  const entry = {
+    id: idx >= 0 ? slots[idx].id : uid(),
+    name,
+    route,
+    attr,
+    fatigue,
+    createdAt: Date.now()
+  };
+  if (idx >= 0) slots.splice(idx, 1);
+  slots.unshift(entry);
+  state.mapRouteSlots = slots;
+  saveState();
+  return { id: entry.id, name, updated: idx >= 0 };
+}
+
+function mapRouteSlotLoad(slotId) {
+  const slot = mapRouteSlotsList().find((item) => item.id === slotId);
+  if (!slot) {
+    toast('Слот не найден');
+    return;
+  }
+  const route = CK.mapNormalizeRoute ? CK.mapNormalizeRoute(slot.route) : (slot.route || []).slice();
+  if (!route.length) {
+    toast('В слоте нет маршрута');
+    return;
+  }
+  state.mapRoute = route;
+  const attrIds = (CK.MAP_FATIGUE_ATTRS || []).map((attr) => attr.id);
+  state.mapRouteAttr = attrIds.includes(slot.attr)
+    ? slot.attr
+    : (attrIds.includes(state.mapRouteAttr) ? state.mapRouteAttr : (attrIds[0] || 'body'));
+  state.mapRouteFatigue = CK.mapFatigueClamp
+    ? CK.mapFatigueClamp(slot.fatigue)
+    : Math.max(0, Math.min(100, Math.round(Number(slot.fatigue) || 0)));
+  saveState();
+  renderMap({ preserveScroll: true });
+  toast(`Маршрут «${slot.name}» загружен`);
+}
+
+function mapRouteSlotDelete(slotId) {
+  const slots = mapRouteSlotsList();
+  const slot = slots.find((item) => item.id === slotId);
+  if (!slot) return;
+  if (!window.confirm(`Удалить сохранённый маршрут «${slot.name}»?`)) return;
+  state.mapRouteSlots = slots.filter((item) => item.id !== slotId);
+  saveState();
+  renderMap({ preserveScroll: true });
+  toast(`Слот «${slot.name}» удалён`);
+}
+
+function openMapRouteSlotSave() {
+  const route = mapRouteList();
+  if (!route.length) {
+    toast('Сначала проложите маршрут');
+    return;
+  }
+  const slots = mapRouteSlotsList();
+  const activeSlot = slots.find((slot) => mapRouteSlotMatches(slot, route));
+  const suggested = activeSlot ? activeSlot.name : mapRouteDefaultSlotName(route);
+  openModal(`<form class="modal-card" id="mapRouteSlotForm">
+    <div class="modal-head">
+      <h2>Сохранить маршрут в слот</h2>
+      <button class="icon-btn" type="button" data-close aria-label="Закрыть">✕</button>
+    </div>
+    <div class="modal-body">
+      <p class="hint">Укажите имя слота. Маршрут сохранится вместе со старшим атрибутом и текущим ДУ. Если имя совпадёт с существующим слотом, он обновится.</p>
+      <div id="mapRouteSlotError" class="pv-error" hidden></div>
+      <label class="field">Имя слота
+        <input id="mapRouteSlotName" list="mapRouteSlotNames" maxlength="60" value="${esc(suggested)}" placeholder="Например, «К Великой Башне»" autocomplete="off">
+      </label>
+      <datalist id="mapRouteSlotNames">${slots.map((slot) => `<option value="${esc(slot.name)}"></option>`).join('')}</datalist>
+    </div>
+    <div class="modal-foot">
+      <span class="spacer"></span>
+      <button class="btn ghost" type="button" data-close>Отмена</button>
+      <button class="btn primary" type="submit">Сохранить</button>
+    </div>
+  </form>`, () => {
+    const form = $('#mapRouteSlotForm', modal);
+    const input = $('#mapRouteSlotName', modal);
+    const errorBox = $('#mapRouteSlotError', modal);
+    setTimeout(() => {
+      if (!input) return;
+      input.focus();
+      input.select();
+    }, 30);
+    form.addEventListener('submit', (event) => {
+      event.preventDefault();
+      const result = mapRouteSlotSave(input ? input.value : '');
+      if (result.error) {
+        if (errorBox) {
+          errorBox.hidden = false;
+          errorBox.textContent = result.error;
+        }
+        if (input) input.focus();
+        return;
+      }
+      modal.close();
+      renderMap({ preserveScroll: true });
+      toast(result.updated
+        ? `Слот «${result.name}» обновлён`
+        : `Маршрут сохранён в слот «${result.name}»`);
+    });
+  });
+}
+
 function mapBadgesHTML(hits) {
   if (!hits.length) return '';
   const shown = hits.length > MAP_BADGE_LIMIT
@@ -3388,7 +3583,7 @@ function mapExportRouteSteps(calc) {
   return rows;
 }
 
-function mapExportLayout(selected, route, routeCalc) {
+function mapExportLayout(selected, route, routeCalc, withSteps) {
   const geo = CK.MAP_GEOMETRY;
   const width = Math.ceil(geo.width);
   const height = Math.ceil(geo.height);
@@ -3408,7 +3603,7 @@ function mapExportLayout(selected, route, routeCalc) {
   const legendTop = mapTop + height + 16;
   const legendTitleH = count ? 26 : 0;
   const legendH = count ? legendTitleH + rows * rowH + 8 : 32;
-  const steps = routeSummary ? mapExportRouteSteps(routeCalc) : [];
+  const steps = withSteps && routeSummary ? mapExportRouteSteps(routeCalc) : [];
   const stepTitleH = steps.length ? 26 : 0;
   const stepRowH = 18;
   const stepsTop = legendTop + legendH + (steps.length ? 10 : 0);
@@ -3466,7 +3661,7 @@ async function mapExportCanvas(selected, route) {
   const colors = mapExportColors();
   const routeList = Array.isArray(route) ? route : [];
   const routeCalc = mapRouteCalc(routeList);
-  const layout = mapExportLayout(selected, routeList, routeCalc);
+  const layout = mapExportLayout(selected, routeList, routeCalc, !!state.mapRouteSteps);
   const scale = 2;
   const canvas = document.createElement('canvas');
   canvas.width = Math.ceil(layout.width * scale);
@@ -3865,6 +4060,10 @@ function renderMap(options) {
           <span>Текущее ДУ</span>
           <input id="mapRouteFatigue" type="number" inputmode="numeric" min="0" max="${CK.MAP_FATIGUE_MAX || 100}" step="1" value="${fmt(state.mapRouteFatigue || 0)}" title="Текущее накопление Reverse Stamina (+) перед началом маршрута; при 100 переход невозможен">
         </label>
+        <label class="map-route-opt" for="mapRouteSteps" title="Добавлять пошаговую транскрипцию маршрута («Шаги маршрута») в скачиваемое изображение карты">
+          <input type="checkbox" id="mapRouteSteps"${state.mapRouteSteps ? ' checked' : ''}>
+          <span>Шаги маршрута на картинке</span>
+        </label>
       </div>`
     : '';
   const fullscreen = mapIsFullscreen();
@@ -3928,6 +4127,7 @@ function renderMap(options) {
           </div>
         </div>
         ${mapRouteSummaryHTML(selected, route)}
+        ${mapRouteSlotsHTML(route)}
       </section>
       <aside class="map-side" aria-label="Выбор ресурсов">
         <div class="map-picker-head">
@@ -6303,6 +6503,18 @@ detail.addEventListener('click', (event) => {
     if (mapRouteList().length) mapRouteSet([]);
     return;
   }
+  if (action === 'maproutesave') {
+    openMapRouteSlotSave();
+    return;
+  }
+  if (action === 'maprouteslotload') {
+    mapRouteSlotLoad(actionEl.dataset.slotId || '');
+    return;
+  }
+  if (action === 'maprouteslotdelete') {
+    mapRouteSlotDelete(actionEl.dataset.slotId || '');
+    return;
+  }
   if (action === 'mapfullscreen') {
     if (mapIsFullscreen()) {
       if (document.exitFullscreen) document.exitFullscreen().catch(() => {});
@@ -6542,6 +6754,11 @@ detail.addEventListener('change', (event) => {
       : Math.max(0, Math.min(100, Math.round(Number(event.target.value) || 0)));
     saveState();
     renderMap({ preserveScroll: true });
+    return;
+  }
+  if (event.target.id === 'mapRouteSteps') {
+    state.mapRouteSteps = event.target.checked;
+    saveState();
     return;
   }
   if (event.target.id === 'mapRouteMode') {

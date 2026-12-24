@@ -103,6 +103,36 @@ function findRecipeMatch(parsed) {
   return state.recipes.find((recipe) => recipe.num === num && recipeTitleKey(recipe.title) === titleKey) || null;
 }
 
+function normalizeMapRouteSlots(raw) {
+  const attrs = CK.MAP_FATIGUE_ATTRS || [];
+  const defaultAttr = attrs[0] ? attrs[0].id : 'body';
+  const normalizeRoute = CK.mapNormalizeRoute
+    ? CK.mapNormalizeRoute
+    : (value) => (Array.isArray(value) ? value.slice(0, 500) : []);
+  const clampFatigue = CK.mapFatigueClamp
+    ? CK.mapFatigueClamp
+    : (value) => Math.max(0, Math.min(100, Math.round(Number(value) || 0)));
+  const seen = new Set();
+  return (Array.isArray(raw) ? raw : []).map((entry) => {
+    if (!entry || typeof entry !== 'object') return null;
+    const route = normalizeRoute(entry.route);
+    if (!route.some((item) => typeof item === 'string')) return null;
+    let id = String(entry.id || '').trim() || uid();
+    if (seen.has(id)) id = uid();
+    seen.add(id);
+    const name = String(entry.name || '').replace(/\s+/g, ' ').trim().slice(0, 60) || 'Маршрут';
+    const attr = attrs.some((item) => item.id === entry.attr) ? entry.attr : defaultAttr;
+    return {
+      id,
+      name,
+      route,
+      attr,
+      fatigue: clampFatigue(entry.fatigue),
+      createdAt: Number(entry.createdAt) || Date.now()
+    };
+  }).filter(Boolean).slice(0, 30);
+}
+
 function blankState() {
   return {
     recipes: [],
@@ -129,6 +159,8 @@ function blankState() {
     mapRouteMode: false,
     mapRouteAttr: 'body',
     mapRouteFatigue: 0,
+    mapRouteSteps: false,
+    mapRouteSlots: [],
     mapQuery: ''
   };
 }
@@ -230,6 +262,8 @@ function loadState() {
           mapRouteFatigue: CK.mapFatigueClamp
             ? CK.mapFatigueClamp(data.mapRouteFatigue)
             : Math.max(0, Math.min(100, Math.round(Number(data.mapRouteFatigue) || 0))),
+          mapRouteSteps: !!data.mapRouteSteps,
+          mapRouteSlots: normalizeMapRouteSlots(data.mapRouteSlots),
           mapQuery: typeof data.mapQuery === 'string' ? data.mapQuery.slice(0, 200) : ''
         };
         loaded.recipes.forEach((recipe) => syncRecipeFromInventory(recipe, inventory));
@@ -272,6 +306,8 @@ function saveState() {
       mapRouteMode: !!state.mapRouteMode,
       mapRouteAttr: state.mapRouteAttr || 'body',
       mapRouteFatigue: state.mapRouteFatigue || 0,
+      mapRouteSteps: !!state.mapRouteSteps,
+      mapRouteSlots: normalizeMapRouteSlots(state.mapRouteSlots),
       mapQuery: state.mapQuery || ''
     }));
     return true;
@@ -370,6 +406,6 @@ function mergeImported(parsed) {
     syncAllFromInventory, blankState, normalizeRecipe, loadState, saveState,
     normalizeFilterList, toggleFilterList,
     recipeTitleKey, findRecipeMatch, todayDeleted, normalizeDeletedList,
-    stats, mergeParsed, normalizeIncoming, mergeImported
+    stats, mergeParsed, normalizeIncoming, mergeImported, normalizeMapRouteSlots
   });
 })(window);
