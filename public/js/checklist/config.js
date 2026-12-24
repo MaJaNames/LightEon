@@ -4,6 +4,7 @@
   const CK = global.EonChecklist = global.EonChecklist || {};
 
 const STORAGE_KEY = 'eon-recipe-checklist-v1';
+const EDITED_TITLE = 'ИЗМЕНЁННЫЙ';
 
 const DEMO_TEXT = `Рецепт 484. [Inst] Набор земледельца I [Д]
 :efir: Эфир: 0
@@ -75,6 +76,6 @@ const ICON_DEFAULT = {
 };
 
   Object.assign(CK, {
-    STORAGE_KEY, DEMO_TEXT, CATS, RARITY, RARITY_BY_ICON, RARITY_COLORS, ICONS, ICON_DEFAULT
+    STORAGE_KEY, EDITED_TITLE, DEMO_TEXT, CATS, RARITY, RARITY_BY_ICON, RARITY_COLORS, ICONS, ICON_DEFAULT
   });
 })(window);

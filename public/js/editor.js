@@ -27,6 +27,7 @@
 
   const DRAFT_KEY = 'eon-recipe-editor-draft-v1';
   const TOKEN_KEY = 'eon-recipe-editor-gh-token-v1';
+  const QUEUE_KEY = 'eon-recipe-editor-queue-v1';
   const GH = {
     owner: 'MaJaNames',
     repo: 'LightEon',
@@ -69,6 +70,11 @@
 
   const el = {
     text: $('#recipeText'),
+    queuePanel: $('#queuePanel'),
+    queueCount: $('#queueCount'),
+    queueList: $('#queueList'),
+    queueLoadAll: $('#queueLoadAll'),
+    queueClear: $('#queueClear'),
     parseBtn: $('#parseBtn'),
     sampleBtn: $('#sampleBtn'),
     clearBtn: $('#clearBtn'),
@@ -1264,6 +1270,117 @@
     return new Blob(chunks.concat(central, [end]), { type: 'application/zip' });
   }
 
+  /* ---------- Очередь изменений из чек-листа ---------- */
+
+  function readQueue() {
+    try {
+      const raw = localStorage.getItem(QUEUE_KEY);
+      if (!raw) return [];
+      const parsed = JSON.parse(raw);
+      const list = Array.isArray(parsed) ? parsed : (parsed && parsed.items);
+      if (!Array.isArray(list)) return [];
+      return list.map((item) => {
+        if (!item || typeof item !== 'object') return null;
+        const text = String(item.text || '').trim();
+        if (!text) return null;
+        return {
+          id: String(item.id || '').trim(),
+          num: Math.max(0, Math.floor(Number(item.num) || 0)),
+          type: String(item.type || '').trim(),
+          rarity: String(item.rarity || '').trim(),
+          title: String(item.title || '').trim() || 'Без названия',
+          displayTitle: String(item.displayTitle || '').trim(),
+          modified: !!item.modified,
+          text,
+          queuedAt: Number(item.queuedAt) || 0
+        };
+      }).filter(Boolean).slice(0, 200);
+    } catch (err) {
+      return [];
+    }
+  }
+
+  function writeQueue(list) {
+    try {
+      localStorage.setItem(QUEUE_KEY, JSON.stringify(Array.isArray(list) ? list.slice(0, 200) : []));
+      return true;
+    } catch (err) {
+      console.warn('Редактор: не удалось сохранить очередь', err);
+      return false;
+    }
+  }
+
+  function queueEntryKey(entry) {
+    return entry.id || `${entry.queuedAt}|${entry.num}|${entry.title}|${entry.text}`;
+  }
+
+  function renderQueue() {
+    if (!el.queuePanel) return;
+    const queue = readQueue();
+    el.queuePanel.classList.toggle('hidden', !queue.length);
+    if (el.queueCount) el.queueCount.textContent = String(queue.length);
+    if (!el.queueList) return;
+    if (!queue.length) {
+      el.queueList.innerHTML = '';
+      return;
+    }
+    el.queueList.innerHTML = queue.map((entry, index) => {
+      const color = CK.RARITY_COLORS[entry.rarity] || 'var(--muted)';
+      const marker = entry.displayTitle && entry.displayTitle !== entry.title
+        ? ` · в чек-листе: ${entry.displayTitle}`
+        : '';
+      return `<div class="queue-item">
+        <span class="rarity" style="--rar:${esc(color)}" title="Редкость">${esc(entry.rarity || '?')}</span>
+        <div class="queue-main">
+          <div class="queue-title">${esc(entry.title || 'Без названия')}</div>
+          <div class="queue-meta">№${esc(entry.num || '—')} · ${esc(entry.type || '—')}${esc(marker)}</div>
+        </div>
+        <div class="queue-actions">
+          <button class="btn" type="button" data-queue-add="${index}">В текст</button>
+          <button class="btn ghost" type="button" data-queue-remove="${index}" aria-label="Убрать из очереди">✕</button>
+        </div>
+      </div>`;
+    }).join('');
+  }
+
+  function consumeQueue(entries) {
+    const items = (Array.isArray(entries) ? entries : []).filter((entry) => entry && String(entry.text || '').trim());
+    if (!items.length) return 0;
+    const keys = new Set(items.map(queueEntryKey));
+    writeQueue(readQueue().filter((entry) => !keys.has(queueEntryKey(entry))));
+    const chunk = items.map((entry) => String(entry.text).trim()).join('\n\n');
+    const current = el.text.value.trim();
+    el.text.value = current ? `${current}\n\n${chunk}` : chunk;
+    try {
+      localStorage.setItem(DRAFT_KEY, el.text.value);
+    } catch (err) { /* ignore */ }
+    renderQueue();
+    parseText();
+    toast(`Из очереди в текст: ${items.length} ${items.length === 1 ? 'рецепт' : 'рецептов'}`);
+    return items.length;
+  }
+
+  function maybeLoadQueueFromUrl() {
+    renderQueue();
+    let wanted = false;
+    try {
+      wanted = new URLSearchParams(location.search).get('queue') === '1';
+    } catch (err) { /* ignore */ }
+    if (!wanted) return;
+    const queue = readQueue();
+    if (!queue.length) return;
+    if (el.text.value.trim() && !window.confirm('Добавить рецепты из очереди в текущий текст?')) {
+      renderQueue();
+      return;
+    }
+    consumeQueue(queue);
+    try {
+      const url = new URL(location.href);
+      url.searchParams.delete('queue');
+      history.replaceState(null, '', url.pathname + url.search + url.hash);
+    } catch (err) { /* ignore */ }
+  }
+
   /* ---------- События ---------- */
 
   function saveDraftSoon() {
@@ -1309,6 +1426,42 @@
     el.clearBtn.addEventListener('click', clearAll);
     el.reloadBtn.addEventListener('click', loadExisting);
     el.togglePreview.addEventListener('click', togglePreview);
+
+    if (el.queueLoadAll) {
+      el.queueLoadAll.addEventListener('click', () => {
+        const queue = readQueue();
+        if (!queue.length) return;
+        consumeQueue(queue);
+      });
+    }
+    if (el.queueClear) {
+      el.queueClear.addEventListener('click', () => {
+        if (!readQueue().length) return;
+        if (!window.confirm('Очистить очередь изменений из чек-листа?')) return;
+        writeQueue([]);
+        renderQueue();
+        toast('Очередь очищена');
+      });
+    }
+    if (el.queueList) {
+      el.queueList.addEventListener('click', (event) => {
+        const queue = readQueue();
+        const addBtn = event.target.closest('[data-queue-add]');
+        if (addBtn) {
+          const index = Number(addBtn.dataset.queueAdd);
+          if (Number.isInteger(index) && queue[index]) consumeQueue([queue[index]]);
+          return;
+        }
+        const removeBtn = event.target.closest('[data-queue-remove]');
+        if (removeBtn) {
+          const index = Number(removeBtn.dataset.queueRemove);
+          if (!Number.isInteger(index) || !queue[index]) return;
+          queue.splice(index, 1);
+          writeQueue(queue);
+          renderQueue();
+        }
+      });
+    }
     el.downloadZip.addEventListener('click', downloadZip);
     el.downloadAll.addEventListener('click', downloadAll);
 
@@ -1396,7 +1549,8 @@
     bindEvents();
     renderPublishStatus();
     updatePublishAvailability();
-    loadExisting();
+    renderQueue();
+    loadExisting().then(() => maybeLoadQueueFromUrl());
   }
 
   // Небольшой отладочный интерфейс: пригодится для проверки ZIP и сборки из консоли.

@@ -5,7 +5,7 @@
 const CK = window.EonChecklist;
 const { $, $$, esc } = window.EonUtil;
 const {
-  STORAGE_KEY, DEMO_TEXT, CATS, RARITY, ICONS, ICON_DEFAULT,
+  STORAGE_KEY, EDITED_TITLE, DEMO_TEXT, CATS, RARITY, ICONS, ICON_DEFAULT,
   fmt, clamp, pct, uid, plural, CAT_ALIASES, normalizeCat, catInfo, catIcon,
   itemRarity, rarityLabel, rarityBadgeHTML,
   splitName, MAX_RESOURCE, resourceKey, itemKey, etherKey,
@@ -38,6 +38,16 @@ let catalogComposing = false;
 let catalogLimit = 60;
 let catalogObserver = null;
 const CATALOG_PAGE = 60;
+const EDITOR_QUEUE_KEY = 'eon-recipe-editor-queue-v1';
+const EDITOR_TOKEN_KEY = 'eon-recipe-editor-gh-token-v1';
+const GH_OWNER = 'MaJaNames';
+const GH_REPO = 'LightEon';
+let optionsToken = '';
+let optionsRemember = false;
+let optionsTokenLoaded = false;
+let optionsTokenVisible = false;
+let optionsBusy = false;
+let optionsStatus = { kind: '', text: '' };
 let mapComposing = false;
 let mapZoom = 1;
 let mapPinch = null;
@@ -259,7 +269,7 @@ function matchesQuery(recipe, query) {
   const terms = searchTerms(query);
   if (!terms.length) return true;
   const haystack = [
-    'рецепт', recipe.num, recipe.title, recipe.type, recipe.rarity,
+    'рецепт', recipe.num, recipe.title, recipe.originalTitle || '', recipe.type, recipe.rarity,
     ...recipe.items.map((item) => item.name),
     ...recipe.items.map((item) => catInfo(item.cat).label),
     ...recipe.items.map((item) => rarityLabel(itemRarity(item)))
@@ -402,6 +412,9 @@ function renderList() {
     const excludedMark = recipe.excluded
       ? '<span class="ri-excluded" title="Исключён из расчётов">⦸</span>'
       : '';
+    const originalNote = recipe.originalTitle && recipe.title === EDITED_TITLE
+      ? `<span class="ri-orig" title="Исходное название рецепта">${highlightText(recipe.originalTitle, state.query)}</span>`
+      : '';
     const active = state.view === 'recipes' && recipe.id === state.selectedId;
     const picked = selectMode && selectedIds.has(recipe.id);
     const locked = selectMode;
@@ -415,7 +428,7 @@ function renderList() {
       <button class="ri${active ? ' active' : ''}${picked ? ' selected' : ''}${s.ready ? ' ready' : ''}${recipe.excluded ? ' excluded' : ''}" type="button" data-id="${esc(recipe.id)}"${rowTitle}>
         ${lead}
         <span class="ri-main">
-          <span class="ri-title">${excludedMark}${sumMark}${highlightText(recipe.title, state.query)}</span>
+          <span class="ri-title">${excludedMark}${sumMark}${highlightText(recipe.title, state.query)}${originalNote}</span>
           <span class="ri-meta">${meta}${craftMark}<span>${s.ready ? '· ✓ готов' : `· ${fmt(s.got)} / ${fmt(s.total)}`}</span></span>
           <span class="ri-bar"><i style="width:${s.pct}%"></i></span>
         </span>
@@ -505,12 +518,16 @@ function renderDetail() {
     : '';
   const itemRows = recipe.items.map((item, idx) => rowHTML('item', idx, item, effectiveNeed(recipe, item.need), invAmount(itemKey(item)))).join('');
 
+  const originalNote = recipe.originalTitle && recipe.title === EDITED_TITLE
+    ? `<div class="edited-origin">Исходное название: <b>${esc(recipe.originalTitle)}</b> · рецепт изменён вручную</div>`
+    : '';
   detail.innerHTML = `<div class="detail-head">
       <div class="kicker"><span>Рецепт</span>${recipe.type ? `<span class="chip">${esc(recipe.type)}</span>` : ''}</div>
       <div class="title-row">
         <h1>${esc(recipe.title)}</h1>
         ${recipe.rarity ? `<span class="rarity" title="${esc(RARITY[recipe.rarity] || 'Редкость')}">${esc(recipe.rarity)}</span>` : ''}
       </div>
+      ${originalNote}
       <div class="meta" data-craft-meta>${meta}</div>
       ${recipe.excluded ? '<div class="excluded-banner">⦸ Рецепт исключён из расчётов — он остаётся в списке рецептов.</div>' : ''}
       <div class="craft-bar">
@@ -549,6 +566,7 @@ function renderDetail() {
       <button class="btn ghost${recipe.inSummary ? ' sum-on' : ''}" type="button" data-act="sumtoggle" aria-pressed="${recipe.inSummary ? 'true' : 'false'}" title="Добавить рецепт в общую сводку ресурсов">${recipe.inSummary ? '★ В сводке' : '☆ В сводку'}</button>
       <button class="btn ghost${recipe.excluded ? ' excl-on' : ''}" type="button" data-act="excltoggle" aria-pressed="${recipe.excluded ? 'true' : 'false'}" title="Исключить рецепт из всех расчётов, не удаляя его">${recipe.excluded ? '↩ Вернуть в расчёты' : '⦸ Исключить из расчётов'}</button>
       <button class="btn ghost" type="button" data-act="edit">Изменить</button>
+      <button class="btn ghost" type="button" data-act="queue" title="Отправить рецепт в очередь изменений редактора">В редактор</button>
       <button class="btn danger" type="button" data-act="del">Удалить</button>
     </div>
     <h2>Ресурсы <span class="count" data-pos>${s.doneRows} / ${s.rows}</span></h2>
@@ -695,7 +713,7 @@ function selectRecipe(id) {
 function syncHash() {
   try {
     const query = location.search || '';
-    if (state.view === 'summary' || state.view === 'inventory' || state.view === 'map' || state.view === 'catalog') {
+    if (state.view === 'summary' || state.view === 'inventory' || state.view === 'map' || state.view === 'catalog' || state.view === 'options') {
       history.replaceState(null, '', `${location.pathname}${query}#${state.view}`);
       return;
     }
@@ -720,11 +738,12 @@ function renderCurrent() {
   else if (state.view === 'inventory') renderInventory();
   else if (state.view === 'map') renderMap();
   else if (state.view === 'catalog') renderCatalog();
+  else if (state.view === 'options') renderOptions();
   else renderDetail();
 }
 
 function setView(view) {
-  state.view = ['recipes', 'catalog', 'summary', 'inventory', 'map'].includes(view) ? view : 'recipes';
+  state.view = ['recipes', 'catalog', 'summary', 'inventory', 'map', 'options'].includes(view) ? view : 'recipes';
   saveState();
   updateViewUI();
   renderList();
@@ -3888,6 +3907,228 @@ function openMapLocation(hexId) {
   </div>`);
 }
 
+/* ---------- Опции и очередь редактора ---------- */
+function readSavedEditorToken() {
+  try {
+    return localStorage.getItem(EDITOR_TOKEN_KEY) || '';
+  } catch (err) {
+    return '';
+  }
+}
+
+function saveEditorToken(token) {
+  try {
+    if (token) localStorage.setItem(EDITOR_TOKEN_KEY, token);
+    else localStorage.removeItem(EDITOR_TOKEN_KEY);
+  } catch (err) { /* localStorage может быть недоступен */ }
+}
+
+function syncOptionsTokenState() {
+  if (optionsTokenLoaded) return;
+  optionsTokenLoaded = true;
+  const saved = readSavedEditorToken();
+  if (saved) {
+    optionsToken = saved;
+    optionsRemember = true;
+  }
+}
+
+function sanitizeEditorQueue(raw) {
+  if (!Array.isArray(raw)) return [];
+  return raw.map((entry) => {
+    if (!entry || typeof entry !== 'object') return null;
+    const text = String(entry.text || '').trim();
+    if (!text) return null;
+    return {
+      id: String(entry.id || '').trim(),
+      num: Math.max(0, Math.floor(Number(entry.num) || 0)),
+      type: String(entry.type || '').trim(),
+      rarity: String(entry.rarity || '').trim(),
+      title: String(entry.title || '').trim() || 'Без названия',
+      displayTitle: String(entry.displayTitle || '').trim(),
+      modified: !!entry.modified,
+      text,
+      queuedAt: Number(entry.queuedAt) || 0
+    };
+  }).filter(Boolean).slice(0, 200);
+}
+
+function readEditorQueue() {
+  try {
+    const raw = localStorage.getItem(EDITOR_QUEUE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return sanitizeEditorQueue(Array.isArray(parsed) ? parsed : (parsed && parsed.items));
+  } catch (err) {
+    return [];
+  }
+}
+
+function writeEditorQueue(queue) {
+  try {
+    localStorage.setItem(EDITOR_QUEUE_KEY, JSON.stringify(sanitizeEditorQueue(queue)));
+    return true;
+  } catch (err) {
+    console.warn('Не удалось сохранить очередь редактора', err);
+    toast('Не удалось сохранить очередь редактора в браузере');
+    return false;
+  }
+}
+
+function queueRecipesForEditor(recipes, navigate) {
+  const targets = (Array.isArray(recipes) ? recipes : [recipes]).filter(Boolean);
+  if (!targets.length) return 0;
+  const queue = readEditorQueue();
+  const now = Date.now();
+  targets.forEach((recipe) => {
+    const original = String(recipe.originalTitle || '').trim();
+    const displayTitle = String(recipe.title || '').trim();
+    const title = displayTitle === EDITED_TITLE && original ? original : (displayTitle || 'Без названия');
+    const entry = {
+      id: String(recipe.id || ''),
+      num: Math.max(0, Math.floor(Number(recipe.num) || 0)),
+      type: String(recipe.type || '').trim(),
+      rarity: String(recipe.rarity || '').trim(),
+      title,
+      displayTitle,
+      modified: !!recipe.modified || displayTitle === EDITED_TITLE,
+      text: recipeToText(Object.assign({}, recipe, { title })),
+      queuedAt: now
+    };
+    const index = queue.findIndex((item) => (
+      entry.id ? item.id === entry.id : (item.num === entry.num && item.title === entry.title)
+    ));
+    if (index >= 0) queue[index] = entry;
+    else queue.push(entry);
+  });
+  if (!writeEditorQueue(queue)) return 0;
+  toast(`В очередь редактора: ${fmt(targets.length)} ${plural(targets.length, 'рецепт', 'рецепта', 'рецептов')}`);
+  if (navigate) {
+    window.location.href = 'editor.html?queue=1';
+  }
+  return targets.length;
+}
+
+async function githubApi(path, token) {
+  const response = await fetch(`https://api.github.com${path}`, {
+    method: 'GET',
+    headers: {
+      Accept: 'application/vnd.github+json',
+      Authorization: `Bearer ${token}`,
+      'X-GitHub-Api-Version': '2022-11-28'
+    },
+    cache: 'no-store'
+  });
+  const raw = await response.text();
+  let data = null;
+  try {
+    data = raw ? JSON.parse(raw) : null;
+  } catch (err) { /* ответ может быть не JSON */ }
+  if (!response.ok) {
+    if (response.status === 401) throw new Error('GitHub отклонил токен (401). Проверьте, что он не истёк.');
+    if (response.status === 403) throw new Error('У токена нет доступа к репозиторию (403).');
+    throw new Error((data && data.message) || `GitHub API: HTTP ${response.status}`);
+  }
+  return data;
+}
+
+async function verifyOptionsToken() {
+  if (optionsBusy) return;
+  const token = String(optionsToken || '').trim();
+  if (!token) {
+    optionsStatus = { kind: 'error', text: 'Введите GitHub token.' };
+    renderOptions();
+    return;
+  }
+  optionsBusy = true;
+  optionsStatus = { kind: 'work', text: 'Проверяем токен через GitHub API…' };
+  renderOptions();
+  try {
+    const user = await githubApi('/user', token);
+    const login = String((user && user.login) || '');
+    if (login.toLowerCase() !== GH_OWNER.toLowerCase()) {
+      throw new Error(`Токен принадлежит «${login || 'неизвестно'}», а редактирование разрешено только владельцу «${GH_OWNER}».`);
+    }
+    const repo = await githubApi(`/repos/${GH_OWNER}/${GH_REPO}`, token);
+    const permissions = (repo && repo.permissions) || {};
+    if (!permissions.push && !permissions.admin && !permissions.maintain) {
+      throw new Error(`У токена нет права push в ${GH_OWNER}/${GH_REPO}.`);
+    }
+    if (optionsRemember) {
+      optionsToken = token;
+      saveEditorToken(token);
+    }
+    optionsStatus = {
+      kind: 'ok',
+      text: `Владелец ${login} подтверждён. Публикация в ${GH_OWNER}/${GH_REPO} разрешена.`
+    };
+  } catch (err) {
+    optionsStatus = {
+      kind: 'error',
+      text: err && err.message ? err.message : 'Не удалось проверить токен.'
+    };
+  } finally {
+    optionsBusy = false;
+    if (state.view === 'options') renderOptions();
+  }
+}
+
+function renderOptions() {
+  syncOptionsTokenState();
+  const queue = readEditorQueue();
+  const modified = state.recipes.filter((recipe) => recipe.modified || recipe.title === EDITED_TITLE);
+  const statusHTML = optionsStatus.text
+    ? `<div class="options-status${optionsStatus.kind ? ` ${optionsStatus.kind}` : ''}" role="status">${esc(optionsStatus.text)}</div>`
+    : '';
+  const queueHTML = queue.length
+    ? queue.map((entry, index) => {
+        const color = RARITY && RARITY[entry.rarity] ? (CK.RARITY_COLORS[entry.rarity] || 'var(--muted)') : 'var(--muted)';
+        const rarityText = entry.rarity ? (rarityLabel(entry.rarity) || entry.rarity) : 'редкость не указана';
+        const marker = entry.displayTitle === EDITED_TITLE && entry.title !== EDITED_TITLE
+          ? ` · в чек-листе: ${EDITED_TITLE}`
+          : '';
+        return `<div class="queue-row">
+          <span class="rarity" style="--rar:${esc(color)}" title="${esc(rarityText)}">${esc(entry.rarity || '?')}</span>
+          <div class="queue-main">
+            <div class="queue-title">${esc(entry.title || 'Без названия')}</div>
+            <div class="queue-meta">${entry.num ? `№${esc(entry.num)} · ` : ''}${esc(rarityText)}${esc(marker)}</div>
+          </div>
+          <button class="btn ghost small" type="button" data-act="queue-remove" data-queue-idx="${index}" aria-label="Убрать «${esc(entry.title)}» из очереди">Убрать</button>
+        </div>`;
+      }).join('')
+    : '<div class="options-empty">Очередь пуста. Откройте рецепт и нажмите «В редактор» или добавьте все изменённые рецепты.</div>';
+
+  detail.innerHTML = `<div class="detail-head options-head">
+      <div class="kicker"><span>Чек-лист</span></div>
+      <div class="title-row"><h1>Опции</h1></div>
+      <p class="meta">Проверка владельца по GitHub-токену и очередь изменений для редактора каталога.</p>
+    </div>
+    <section class="options-card">
+      <h2>Доступ владельца <span class="count">GitHub</span></h2>
+      <p class="hint">Токен проверяется только через <code>api.github.com</code>: владелец <code>${esc(GH_OWNER)}</code> и право push в <code>${esc(GH_REPO)}</code>. Токен не отправляется никуда, кроме GitHub, и не попадает в репозиторий.</p>
+      <div class="options-token-row">
+        <label class="options-token-field" for="optionsToken">
+          <span>GitHub token (fine-grained PAT или classic с правом repo)</span>
+          <input id="optionsToken" type="${optionsTokenVisible ? 'text' : 'password'}" value="${esc(optionsToken)}" autocomplete="off" spellcheck="false" placeholder="github_pat_… / ghp_…">
+        </label>
+        <button class="btn ghost" type="button" data-act="options-token-toggle">${optionsTokenVisible ? 'Скрыть' : 'Показать'}</button>
+        <button class="btn primary" type="button" data-act="options-token-check"${optionsBusy ? ' disabled' : ''}>${optionsBusy ? 'Проверка…' : 'Проверить токен'}</button>
+      </div>
+      <label class="sum-check options-remember"><input type="checkbox" id="optionsRemember"${optionsRemember ? ' checked' : ''}> Запомнить токен в этом браузере (localStorage)</label>
+      ${statusHTML}
+    </section>
+    <section class="options-card">
+      <h2>Очередь редактора <span class="count">${fmt(queue.length)}</span></h2>
+      <p class="hint">Ручные изменения складываются в очередь, а в редакторе подставляются в текст с исходными названиями — так сверка находит существующие записи каталога. Публикация и коммит запускаются только вручную в редакторе. Редактирование доступно всем: меняются только локальные данные чек-листа.</p>
+      <div class="options-actions">
+        <button class="btn primary" type="button" data-act="queue-open"${queue.length ? '' : ' disabled'}>Открыть редактор</button>
+        <button class="btn ghost" type="button" data-act="queue-add-modified"${modified.length ? '' : ' disabled'}>Добавить все изменённые${modified.length ? ` (${fmt(modified.length)})` : ''}</button>
+        <button class="btn ghost" type="button" data-act="queue-clear"${queue.length ? '' : ' disabled'}>Очистить очередь</button>
+      </div>
+      <div class="queue-list">${queueHTML}</div>
+    </section>`;
+}
+
 function renderAll() {
   ensureSelection();
   updateViewUI();
@@ -4500,6 +4741,36 @@ function editRowHTML(item) {
   </div>`;
 }
 
+function recipeEditSnapshot(recipe) {
+  return {
+    num: Math.max(0, Math.floor(Number(recipe.num) || 0)),
+    type: String(recipe.type || '').trim(),
+    title: String(recipe.title || '').trim(),
+    rarity: String(recipe.rarity || '').trim(),
+    qty: normalizeQty(recipe.qty),
+    bonus: normalizeBonus(recipe.bonus),
+    ether: Math.max(0, Math.floor(Number(recipe.ether) || 0)),
+    items: (recipe.items || []).map((item) => ({
+      name: String(item.name || '').trim(),
+      cat: normalizeCat(item.cat),
+      icon: String(item.icon || ''),
+      need: Math.max(0, Math.floor(Number(item.need) || 0))
+    }))
+  };
+}
+
+function sameRecipeEditState(a, b) {
+  if (!a || !b) return false;
+  if (a.num !== b.num || a.type !== b.type || a.title !== b.title || a.rarity !== b.rarity ||
+      a.qty !== b.qty || a.bonus !== b.bonus || a.ether !== b.ether) return false;
+  if (a.items.length !== b.items.length) return false;
+  return a.items.every((item, index) => {
+    const other = b.items[index];
+    return other && item.name === other.name && item.cat === other.cat &&
+      item.icon === other.icon && item.need === other.need;
+  });
+}
+
 function openEdit(recipe) {
   openModal(`<form class="modal-card" id="editForm">
     <div class="modal-head">
@@ -4512,6 +4783,7 @@ function openEdit(recipe) {
         <label class="field">№ рецепта<input id="e-num" type="number" min="0" step="1" value="${recipe.num}"></label>
         <label class="field">Тип<input id="e-type" value="${esc(recipe.type)}" placeholder="Inst"></label>
         <label class="field wide">Название<input id="e-title" value="${esc(recipe.title)}" placeholder="Название рецепта"></label>
+        <div class="edit-title-hint">При любом ручном изменении полей название рецепта станет «${esc(EDITED_TITLE)}», а исходное сохранится для поиска и очереди редактора.</div>
         <label class="field">Редкость<input id="e-rarity" maxlength="4" value="${esc(recipe.rarity)}" placeholder="Д"></label>
         <label class="field">Эфир<input id="e-ether" type="number" min="0" step="1" value="${recipe.ether}"></label>
         <label class="field">Количество, шт.<input id="e-qty" type="number" inputmode="numeric" min="1" max="9999" step="1" value="${normalizeQty(recipe.qty)}"></label>
@@ -4560,12 +4832,6 @@ function openEdit(recipe) {
         $('#e-title', modal).focus();
         return;
       }
-      if (state.recipes.some((item) => item.id !== recipe.id && item.num === num && recipeTitleKey(item.title) === recipeTitleKey(title))) {
-        errorBox.textContent = `Рецепт с №${num} и таким названием уже есть в списке.`;
-        errorBox.hidden = false;
-        $('#e-num', modal).focus();
-        return;
-      }
 
       const items = $$('.edit-row', rows).map((row) => {
         const name = $('.e-name', row).value.trim();
@@ -4578,13 +4844,46 @@ function openEdit(recipe) {
       }).filter(Boolean);
 
       const ether = Math.max(0, Math.floor(Number($('#e-ether', modal).value) || 0));
+      const nextState = {
+        num,
+        type: $('#e-type', modal).value.trim(),
+        title,
+        rarity: $('#e-rarity', modal).value.trim(),
+        qty: normalizeQty($('#e-qty', modal).value),
+        bonus: normalizeBonus($('#e-bonus', modal).value),
+        ether,
+        items: items.map((item) => ({
+          name: item.name,
+          cat: normalizeCat(item.cat),
+          icon: item.icon,
+          need: item.need
+        }))
+      };
+      const changed = !sameRecipeEditState(recipeEditSnapshot(recipe), nextState);
+
+      if (!changed && state.recipes.some((item) => item.id !== recipe.id && item.num === num && recipeTitleKey(item.title) === recipeTitleKey(title))) {
+        errorBox.textContent = `Рецепт с №${num} и таким названием уже есть в списке.`;
+        errorBox.hidden = false;
+        $('#e-num', modal).focus();
+        return;
+      }
+
       const undo = captureUndo(['recipes']);
       recipe.num = num;
-      recipe.type = $('#e-type', modal).value.trim();
-      recipe.title = title;
-      recipe.rarity = $('#e-rarity', modal).value.trim();
-      recipe.qty = normalizeQty($('#e-qty', modal).value);
-      recipe.bonus = normalizeBonus($('#e-bonus', modal).value);
+      recipe.type = nextState.type;
+      if (changed) {
+        const previousTitle = String(recipe.title || '').trim();
+        const original = recipe.originalTitle || (previousTitle && previousTitle !== EDITED_TITLE ? previousTitle : '') ||
+          (title !== EDITED_TITLE ? title : '') || EDITED_TITLE;
+        recipe.originalTitle = original;
+        recipe.modified = true;
+        recipe.title = EDITED_TITLE;
+      } else {
+        recipe.title = title;
+      }
+      recipe.rarity = nextState.rarity;
+      recipe.qty = nextState.qty;
+      recipe.bonus = nextState.bonus;
       recipe.ether = ether;
       recipe.items = items;
       applyCraftSettings(recipe);
@@ -4593,7 +4892,7 @@ function openEdit(recipe) {
       renderAll();
       modal.close();
       try { history.replaceState(null, '', recipeHash(recipe)); } catch (err) { /* ignore */ }
-      showUndoToast('Рецепт сохранён', undo);
+      showUndoToast(changed ? `Рецепт изменён и помечен «${EDITED_TITLE}»` : 'Рецепт сохранён', undo);
     });
   });
 }
@@ -4752,6 +5051,7 @@ function sharePayload() {
     let flags = 0;
     if (recipe.inSummary) flags |= 1;
     if (recipe.excluded) flags |= 2;
+    if (recipe.modified) flags |= 4;
     return [
       recipe.num,
       recipe.title,
@@ -4761,7 +5061,8 @@ function sharePayload() {
       recipe.qty == null ? 1 : recipe.qty,
       recipe.bonus == null ? 0 : recipe.bonus,
       Math.max(0, Math.floor(Number(recipe.ether) || 0)),
-      items
+      items,
+      recipe.originalTitle || ''
     ];
   });
   const payload = { v: 2, d: names, r: rows };
@@ -4863,15 +5164,17 @@ function expandSharePayload(payload) {
     const dict = Array.isArray(payload.d) ? payload.d : [];
     return payload.r.map((row) => {
       if (!Array.isArray(row)) return null;
-      const [num, title, type, rarity, flags, qty, bonus, ether, items] = row;
+      const [num, title, type, rarity, flags, qty, bonus, ether, items, originalTitle] = row;
       const flagBits = Math.floor(Number(flags) || 0);
       const raw = {
         num,
         title,
+        originalTitle: typeof originalTitle === 'string' ? originalTitle : '',
         type,
         rarity,
         inSummary: (flagBits & 1) !== 0,
         excluded: (flagBits & 2) !== 0,
+        modified: (flagBits & 4) !== 0,
         qty: qty == null ? 1 : qty,
         bonus: bonus == null ? 0 : bonus,
         ether: Math.max(0, Math.floor(Number(ether) || 0)),
@@ -5206,7 +5509,7 @@ function closeSidebar() {
 function applyHashSelection() {
   const hash = String(location.hash || '').replace(/^#/, '');
   if (!hash) return;
-  if (hash.toLowerCase() === 'summary' || hash.toLowerCase() === 'inventory' || hash.toLowerCase() === 'map' || hash.toLowerCase() === 'catalog') {
+  if (hash.toLowerCase() === 'summary' || hash.toLowerCase() === 'inventory' || hash.toLowerCase() === 'map' || hash.toLowerCase() === 'catalog' || hash.toLowerCase() === 'options') {
     state.view = hash.toLowerCase();
     return;
   }
@@ -5583,6 +5886,55 @@ detail.addEventListener('click', (event) => {
   if (action === 'add') { openAdd(); return; }
   if (action === 'demo') { addDemo(); return; }
 
+  if (action === 'options-token-toggle') {
+    optionsTokenVisible = !optionsTokenVisible;
+    const input = $('#optionsToken', detail);
+    if (input) {
+      input.type = optionsTokenVisible ? 'text' : 'password';
+      input.focus();
+    }
+    actionEl.textContent = optionsTokenVisible ? 'Скрыть' : 'Показать';
+    return;
+  }
+  if (action === 'options-token-check') {
+    verifyOptionsToken();
+    return;
+  }
+  if (action === 'queue-open') {
+    if (!readEditorQueue().length) {
+      toast('Очередь редактора пуста');
+      return;
+    }
+    window.location.href = 'editor.html?queue=1';
+    return;
+  }
+  if (action === 'queue-add-modified') {
+    const targets = state.recipes.filter((item) => item.modified || item.title === EDITED_TITLE);
+    if (!targets.length) {
+      toast('Нет изменённых рецептов');
+      return;
+    }
+    if (queueRecipesForEditor(targets, false)) renderOptions();
+    return;
+  }
+  if (action === 'queue-clear') {
+    if (!readEditorQueue().length) return;
+    if (!window.confirm('Очистить очередь редактора?')) return;
+    if (writeEditorQueue([])) {
+      renderOptions();
+      toast('Очередь редактора очищена');
+    }
+    return;
+  }
+  if (action === 'queue-remove') {
+    const index = Number(actionEl.dataset.queueIdx);
+    const queue = readEditorQueue();
+    if (!Number.isInteger(index) || index < 0 || index >= queue.length) return;
+    queue.splice(index, 1);
+    if (writeEditorQueue(queue)) renderOptions();
+    return;
+  }
+
   if (action === 'sumcopy') {
     const key = actionEl.dataset.key;
     let entry = null;
@@ -5929,6 +6281,9 @@ detail.addEventListener('click', (event) => {
     case 'edit':
       openEdit(recipe);
       break;
+    case 'queue':
+      queueRecipesForEditor(recipe, true);
+      break;
     case 'del':
       deleteRecipe(recipe);
       break;
@@ -5938,6 +6293,14 @@ detail.addEventListener('click', (event) => {
 });
 
 detail.addEventListener('input', (event) => {
+  if (event.target.id === 'optionsToken') {
+    optionsToken = event.target.value.trim();
+    optionsStatus = { kind: '', text: '' };
+    const statusEl = detail.querySelector('.options-status');
+    if (statusEl) statusEl.remove();
+    if (optionsRemember) saveEditorToken(optionsToken);
+    return;
+  }
   if (event.target.id === 'sumSearch') {
     state.sumQuery = event.target.value;
     saveState();
@@ -6009,6 +6372,21 @@ detail.addEventListener('input', (event) => {
 });
 
 detail.addEventListener('change', (event) => {
+  if (event.target.id === 'optionsRemember') {
+    optionsRemember = event.target.checked;
+    if (optionsRemember) {
+      if (optionsToken) saveEditorToken(optionsToken);
+      toast(optionsToken ? 'Токен сохранён в этом браузере' : 'Введите токен — он сохранится после ввода');
+    } else {
+      saveEditorToken('');
+      toast('Сохранённый токен удалён');
+    }
+    return;
+  }
+  if (event.target.id === 'optionsToken') {
+    if (optionsRemember) saveEditorToken(optionsToken);
+    return;
+  }
   if (event.target.id === 'mapRouteAttr') {
     const attrs = CK.MAP_FATIGUE_ATTRS || [];
     const attrId = event.target.value;
@@ -6354,6 +6732,18 @@ window.addEventListener('hashchange', () => {
 
 // Изменения из другой вкладки: забираем данные, но не трогаем локальный интерфейс.
 window.addEventListener('storage', (event) => {
+  if (event.key === EDITOR_QUEUE_KEY) {
+    if (state.view === 'options') renderOptions();
+    return;
+  }
+  if (event.key === EDITOR_TOKEN_KEY) {
+    if (state.view === 'options') {
+      optionsTokenLoaded = false;
+      syncOptionsTokenState();
+      renderOptions();
+    }
+    return;
+  }
   if (event.key !== STORAGE_KEY || !event.newValue || event.newValue === event.oldValue) return;
   const local = {
     selectedId: state.selectedId,

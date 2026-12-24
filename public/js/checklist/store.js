@@ -139,11 +139,16 @@ function normalizeRecipe(raw) {
   const qty = normalizeQty(raw && raw.qty);
   const bonus = normalizeBonus(raw && raw.bonus);
   const scaled = { qty, bonus };
+  const title = String((raw && raw.title) || 'Без названия').trim() || 'Без названия';
+  const originalTitle = String((raw && raw.originalTitle) || '').trim();
+  const editedTitle = CK.EDITED_TITLE || 'ИЗМЕНЁННЫЙ';
   return {
     id: (raw && raw.id) || uid(),
     num: Math.max(0, Math.floor(Number(raw && raw.num) || 0)),
     type: String((raw && raw.type) || '').trim(),
-    title: String((raw && raw.title) || 'Без названия').trim() || 'Без названия',
+    title,
+    originalTitle,
+    modified: !!(raw && raw.modified) || (!!originalTitle && title === editedTitle),
     rarity: String((raw && raw.rarity) || '').trim(),
     inSummary: !!(raw && raw.inSummary),
     excluded: !!(raw && raw.excluded),
@@ -191,7 +196,7 @@ function loadState() {
           selectedId: data.selectedId || null,
           filter: ['all', 'active', 'done'].includes(data.filter) ? data.filter : 'all',
           query: typeof data.query === 'string' ? data.query.slice(0, 200) : '',
-          view: ['recipes', 'catalog', 'summary', 'inventory', 'map'].includes(data.view) ? data.view : 'recipes',
+          view: ['recipes', 'catalog', 'summary', 'inventory', 'map', 'options'].includes(data.view) ? data.view : 'recipes',
           summaryScope: ['all', 'active', 'selected'].includes(data.summaryScope) ? data.summaryScope : 'all',
           summaryHideDone: !!data.summaryHideDone,
           sumQuery: typeof data.sumQuery === 'string' ? data.sumQuery.slice(0, 200) : '',
