@@ -2728,7 +2728,7 @@ function mapRouteStepsHTML(calc) {
     if (step.kind === 'rest') {
       return step.available
         ? `<li>Отдых в ${esc(mapHexName(step.id))}: (+) ${fmt(step.fatigueBefore)} → 0</li>`
-        : `<li class="is-warn">Отдых в ${esc(mapHexName(step.id))} недоступен: КД ещё ${fmt(step.restWait)} ч (после отдыха — ${fmt(CK.MAP_REST_HOURS || 6)} ч)</li>`;
+        : `<li class="is-warn">Отдых в ${esc(mapHexName(step.id))} недоступен: в запасе только 1 отдых, КД ещё ${fmt(step.restWait)} ч (после использования — ${fmt(CK.MAP_REST_HOURS || 6)} ч)</li>`;
     }
     return '';
   }).join('');
@@ -2741,8 +2741,8 @@ function mapRouteSummaryHTML(selected, route) {
   const affected = stats.filter((entry) => entry.count > 0).length;
   const restHours = CK.MAP_REST_HOURS || 6;
   const restTitle = calc.restReady
-    ? `Отдых: полностью сбрасывает накопление (+)${calc.rests ? `; после отдыха КД ${fmt(restHours)} ч` : `, доступен с начала пути; далее КД ${fmt(restHours)} ч`}`
-    : `Отдых на КД ещё ${fmt(calc.restWait)} ч (после отдыха — ${fmt(restHours)} ч, 1 перерыв = 1 ч)`;
+    ? `Отдых (в запасе 1): полностью сбрасывает накопление (+); после использования КД ${fmt(restHours)} ч`
+    : `Отдых на КД ещё ${fmt(calc.restWait)} ч (в запасе только 1 отдых, после использования — КД ${fmt(restHours)} ч, 1 перерыв = 1 ч)`;
   const actions = route.length
     ? `<div class="map-route-actions">
         <button class="map-clear" type="button" data-act="maprouterest"${calc.restReady ? '' : ' disabled'} title="${esc(restTitle)}">Отдых</button>
@@ -2775,11 +2775,11 @@ function mapRouteSummaryHTML(selected, route) {
     metaParts.push(`(+): ${fmt(calc.startFatigue)} → ${fmt(calc.finalFatigue)}`);
     if (calc.breaks) metaParts.push(`перерывов: ${fmt(calc.breaks)} ч`);
     if (calc.rests) metaParts.push(`отдых: ${fmt(calc.rests)}`);
-    metaParts.push(calc.restReady ? 'отдых доступен' : `КД отдыха: ${fmt(calc.restWait)} ч`);
+    metaParts.push(calc.restReady ? 'отдых в запасе: 1' : `КД отдыха: ${fmt(calc.restWait)} ч`);
     if (stats.length) metaParts.push(`затронуто ресурсов: ${fmt(affected)} из ${fmt(stats.length)}`);
     metaParts.push('сохраняется в браузере');
   } else {
-    metaParts.push(`1–4 ЗС за переход в зависимости от текущего (+) · отдых доступен сразу, далее раз в ${fmt(restHours)} ч`);
+    metaParts.push(`1–4 ЗС за переход в зависимости от текущего (+) · отдых: 1 в запасе, после использования КД ${fmt(restHours)} ч`);
     metaParts.push('сохраняется в браузере');
   }
   const warnings = [];
@@ -2787,7 +2787,7 @@ function mapRouteSummaryHTML(selected, route) {
     warnings.push(`<div class="map-route-warn">⚠ Переход при (+) 100 невозможен${calc.impossible > 1 ? ` (${fmt(calc.impossible)} шт.)` : ''}. Поставьте перерыв (1 ч = −${fmt(CK.MAP_FATIGUE_HOUR || 10)} (+)) или отдых.</div>`);
   }
   if (calc.invalidRests) {
-    warnings.push(`<div class="map-route-warn">⚠ Отдых после первого доступен раз в ${fmt(restHours)} ч — лишние метки не сработали.</div>`);
+    warnings.push(`<div class="map-route-warn">⚠ В запасе только 1 отдых: следующий доступен через ${fmt(restHours)} ч после использования — лишние метки не сработали.</div>`);
   }
   return `<section class="map-route-summary" data-map-route-summary aria-label="Итоги маршрута">
     <div class="map-route-summary-head">
@@ -2812,9 +2812,9 @@ function mapRouteCopyText(route) {
   ];
   if (calc.breaks || calc.rests || !calc.restReady) {
     const restLine = calc.restReady
-      ? 'отдых доступен'
+      ? 'отдых в запасе: 1'
       : `КД отдыха: ещё ${fmt(calc.restWait)} ч`;
-    lines.push(`Перерывов: ${fmt(calc.breaks)} ч, отдых: ${fmt(calc.rests)}, ${restLine} (КД после отдыха — ${fmt(CK.MAP_REST_HOURS || 6)} ч)`);
+    lines.push(`Перерывов: ${fmt(calc.breaks)} ч, использовано отдыхов: ${fmt(calc.rests)}, ${restLine} (в запасе только 1, после использования — КД ${fmt(CK.MAP_REST_HOURS || 6)} ч)`);
   }
   if (calc.impossible) lines.push(`Невозможных переходов при (+) 100: ${fmt(calc.impossible)}`);
   const locationCount = mapRouteLocationIds(list).length;
@@ -2834,7 +2834,7 @@ function mapRouteCopyText(route) {
     } else if (step.kind === 'rest') {
       lines.push(step.available
         ? `   • Отдых в ${mapHexName(step.id)}: (+) ${fmt(step.fatigueBefore)}→0`
-        : `   • Отдых в ${mapHexName(step.id)} недоступен (КД ещё ${fmt(step.restWait)} ч)`);
+        : `   • Отдых в ${mapHexName(step.id)} недоступен (в запасе 1, КД ещё ${fmt(step.restWait)} ч)`);
     }
   });
   const stats = mapRouteAffected(mapSelectedList(), list).filter((entry) => entry.count > 0);
@@ -2901,7 +2901,7 @@ function mapRouteAddRest() {
     return;
   }
   if (!calc.restReady) {
-    toast(`Отдых на КД: доступен через ${fmt(calc.restWait)} ч (1 перерыв = 1 ч)`);
+    toast(`Отдых на КД: в запасе только 1, доступен через ${fmt(calc.restWait)} ч (1 перерыв = 1 ч)`);
     return;
   }
   route.push({ type: 'rest', id: calc.currentLocation });
@@ -3338,8 +3338,8 @@ function mapExportRouteSummary(calc, selected, route) {
   const restLine = [
     `Переходов: ${fmt(calc.moves)}`,
     `Перерывов: ${fmt(calc.breaks)} ч`,
-    `Отдых: ${fmt(calc.rests)}`,
-    calc.restReady ? `отдых доступен (КД ${fmt(restHours)} ч после отдыха)` : `КД отдыха: ещё ${fmt(calc.restWait)} ч из ${fmt(restHours)} ч`
+    `Использовано отдыхов: ${fmt(calc.rests)}`,
+    calc.restReady ? `в запасе 1 отдых (КД ${fmt(restHours)} ч после использования)` : `КД отдыха: ещё ${fmt(calc.restWait)} ч из ${fmt(restHours)} ч`
   ];
   if (Array.isArray(selected) && selected.length) {
     const stats = mapRouteAffected(selected, route);
@@ -3349,7 +3349,7 @@ function mapExportRouteSummary(calc, selected, route) {
   parts.push(restLine.join(' · '));
   const warnings = [];
   if (calc.impossible) warnings.push(`невозможных переходов: ${fmt(calc.impossible)}`);
-  if (calc.invalidRests) warnings.push(`лишних меток отдыха: ${fmt(calc.invalidRests)}`);
+  if (calc.invalidRests) warnings.push(`лишних меток отдыха: ${fmt(calc.invalidRests)} (в запасе только 1)`);
   return {
     lines: parts,
     warning: warnings.length ? `⚠ ${warnings.join(' · ')}` : ''
@@ -3377,7 +3377,7 @@ function mapExportRouteSteps(calc) {
     } else if (step.kind === 'rest') {
       rows.push(step.available
         ? { text: `• Отдых в ${mapHexName(step.id)}: ДУ ${fmt(step.fatigueBefore)} → 0`, tone: 'good', indent: true }
-        : { text: `• Отдых в ${mapHexName(step.id)} недоступен: КД ещё ${fmt(step.restWait)} ч`, tone: 'danger', indent: true });
+        : { text: `• Отдых в ${mapHexName(step.id)} недоступен: в запасе 1, КД ещё ${fmt(step.restWait)} ч`, tone: 'danger', indent: true });
     }
   });
   const limit = 80;
@@ -3908,8 +3908,8 @@ function renderMap(options) {
             </label>
             ${routeSettingsHTML}
             <span class="map-route-tip">${state.mapRouteMode
-              ? `Клик по гексу продолжает маршрут; повторный клик по текущей локации — перерыв на 1 час (−${fmt(CK.MAP_FATIGUE_HOUR || 10)} (+)). ПКМ по гексу — отменить ход к нему или убрать привал. Отдых доступен с начала пути, затем раз в ${fmt(CK.MAP_REST_HOURS || 6)} ч; сбрасывает (+). Список ресурсов локации — кнопкой «☰ Локации».`
-              : 'Отдельный режим: включите галочку и кликайте по гексам, чтобы проложить путь. Стоимость перехода зависит от накопления (+); повторный клик по текущей локации ставит перерыв, ПКМ по гексу отменяет ход к нему или привал. Отдых доступен сразу, после него — КД 6 ч.'}</span>
+              ? `Клик по гексу продолжает маршрут; повторный клик по текущей локации — перерыв на 1 час (−${fmt(CK.MAP_FATIGUE_HOUR || 10)} (+)). ПКМ по гексу — отменить ход к нему или убрать привал. Отдых доступен с начала пути (в запасе только 1), после использования — КД ${fmt(CK.MAP_REST_HOURS || 6)} ч; сбрасывает (+). Список ресурсов локации — кнопкой «☰ Локации».`
+              : 'Отдельный режим: включите галочку и кликайте по гексам, чтобы проложить путь. Стоимость перехода зависит от накопления (+); повторный клик по текущей локации ставит перерыв, ПКМ по гексу отменяет ход к нему или привал. Отдых: в запасе максимум 1, после использования КД 6 ч.'}</span>
           </div>
           <div class="map-bulk">
             <button class="btn ghost small" type="button" data-act="mapmarkview"${canMarkView ? '' : ' disabled'} title="Отметить на карте ресурсы рецептов, отмеченных «★ В сводке». Ресурсы, доступные везде, не отмечаются.">Отметить всё в выборке</button>
