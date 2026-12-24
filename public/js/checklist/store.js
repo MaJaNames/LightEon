@@ -127,6 +127,8 @@ function blankState() {
     mapSelected: [],
     mapRoute: [],
     mapRouteMode: false,
+    mapRouteAttr: 'body',
+    mapRouteFatigue: 0,
     mapQuery: ''
   };
 }
@@ -212,13 +214,17 @@ function loadState() {
               return true;
             });
           })(),
-          mapRoute: (() => {
-            const allowed = new Set((CK.MAP_LOCATIONS || []).map((hex) => hex.id));
-            return (Array.isArray(data.mapRoute) ? data.mapRoute : [])
-              .filter((id) => typeof id === 'string' && allowed.has(id))
-              .slice(0, 500);
-          })(),
+          mapRoute: CK.mapNormalizeRoute ? CK.mapNormalizeRoute(data.mapRoute) : [],
           mapRouteMode: !!data.mapRouteMode,
+          mapRouteAttr: (() => {
+            const attrs = CK.MAP_FATIGUE_ATTRS || [];
+            return attrs.some((attr) => attr.id === data.mapRouteAttr)
+              ? data.mapRouteAttr
+              : (attrs[0] ? attrs[0].id : 'body');
+          })(),
+          mapRouteFatigue: CK.mapFatigueClamp
+            ? CK.mapFatigueClamp(data.mapRouteFatigue)
+            : Math.max(0, Math.min(100, Math.round(Number(data.mapRouteFatigue) || 0))),
           mapQuery: typeof data.mapQuery === 'string' ? data.mapQuery.slice(0, 200) : ''
         };
         loaded.recipes.forEach((recipe) => syncRecipeFromInventory(recipe, inventory));
@@ -259,6 +265,8 @@ function saveState() {
       mapSelected: state.mapSelected || [],
       mapRoute: state.mapRoute || [],
       mapRouteMode: !!state.mapRouteMode,
+      mapRouteAttr: state.mapRouteAttr || 'body',
+      mapRouteFatigue: state.mapRouteFatigue || 0,
       mapQuery: state.mapQuery || ''
     }));
     return true;

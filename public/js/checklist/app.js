@@ -2505,19 +2505,58 @@ function mapMatchesByHex(selected) {
 }
 
 function mapRouteList() {
+  if (CK.mapNormalizeRoute) return CK.mapNormalizeRoute(state.mapRoute);
   const allowed = new Set((CK.MAP_LOCATIONS || []).map((hex) => hex.id));
   return (Array.isArray(state.mapRoute) ? state.mapRoute : [])
     .filter((id) => typeof id === 'string' && allowed.has(id))
     .slice(0, 500);
 }
 
+function mapRouteLocationIds(route) {
+  return (route || []).filter((entry) => typeof entry === 'string');
+}
+
+function mapRouteLastLocation(route) {
+  const list = route || [];
+  for (let i = list.length - 1; i >= 0; i -= 1) {
+    if (typeof list[i] === 'string') return list[i];
+  }
+  return '';
+}
+
+function mapHexName(id) {
+  const hex = (CK.MAP_LOCATIONS || []).find((item) => item.id === id);
+  return hex ? hex.name : id;
+}
+
 function mapRouteMoves(route) {
-  return Math.max(0, (route || []).length - 1);
+  return Math.max(0, mapRouteLocationIds(route).length - 1);
 }
 
 function mapRouteByHex(route) {
   const byId = new Map((CK.MAP_LOCATIONS || []).map((hex) => [hex.id, hex]));
-  return (route || []).map((id) => byId.get(id)).filter(Boolean);
+  return mapRouteLocationIds(route).map((id) => byId.get(id)).filter(Boolean);
+}
+
+function mapRouteCalc(route) {
+  return CK.mapRouteCalc(route, state.mapRouteAttr, state.mapRouteFatigue);
+}
+
+function mapRouteEventsByHex(route) {
+  const result = new Map();
+  let current = '';
+  (route || []).forEach((entry) => {
+    if (typeof entry === 'string') {
+      current = entry;
+      return;
+    }
+    if (!current || !entry) return;
+    if (!result.has(current)) result.set(current, { breaks: 0, rests: 0 });
+    const item = result.get(current);
+    if (entry.type === 'break') item.breaks += 1;
+    else if (entry.type === 'rest') item.rests += 1;
+  });
+  return result;
 }
 
 function mapRouteAffected(selected, route) {
@@ -2534,11 +2573,16 @@ function mapRouteAffected(selected, route) {
 function mapRouteSegments(route) {
   const geo = CK.MAP_GEOMETRY;
   const segments = [];
-  for (let i = 0; i < route.length - 1; i += 1) {
-    const from = geo.positions[route[i]];
-    const to = geo.positions[route[i + 1]];
-    if (from && to) segments.push({ from, to });
-  }
+  let lastId = '';
+  (route || []).forEach((entry) => {
+    if (typeof entry !== 'string') return;
+    if (lastId && lastId !== entry) {
+      const from = geo.positions[lastId];
+      const to = geo.positions[entry];
+      if (from && to) segments.push({ from, to });
+    }
+    lastId = entry;
+  });
   return segments;
 }
 
@@ -2561,11 +2605,39 @@ function mapRouteArrowsHTML(route) {
   }).join('')}</g>`;
 }
 
-function mapRouteMarkersHTML(route) {
+function mapRouteMarkerPillHTML(pos, dx, label, cls) {
+  if (!pos) return '';
+  const width = Math.max(20, String(label).length * 7 + 10);
+  const x = pos.x + dx;
+  return `<g class="map-route-marker map-route-pill ${cls}" transform="translate(${x.toFixed(1)},${pos.y.toFixed(1)})">` +
+    `<rect x="${(-width / 2).toFixed(1)}" y="-9" width="${width.toFixed(1)}" height="18" rx="9"/>` +
+    `<text y="0.5">${esc(label)}</text></g>`;
+}
+
+function mapRouteEventMarkersHTML(route) {
   if (!route || !route.length) return '';
   const geo = CK.MAP_GEOMETRY;
-  const startPos = geo.positions[route[0]];
-  const endPos = geo.positions[route[route.length - 1]];
+  const events = mapRouteEventsByHex(route);
+  const markers = [];
+  events.forEach((item, hexId) => {
+    const pos = geo.positions[hexId];
+    if (!pos) return;
+    if (item.breaks) {
+      markers.push(mapRouteMarkerPillHTML(pos, -58, item.breaks > 1 ? `П×${item.breaks}` : 'П', 'is-break'));
+    }
+    if (item.rests) {
+      markers.push(mapRouteMarkerPillHTML(pos, 58, item.rests > 1 ? `О×${item.rests}` : 'О', 'is-rest'));
+    }
+  });
+  return markers.length ? `<g class="map-route-events" pointer-events="none">${markers.join('')}</g>` : '';
+}
+
+function mapRouteMarkersHTML(route) {
+  const ids = mapRouteLocationIds(route);
+  if (!ids.length) return '';
+  const geo = CK.MAP_GEOMETRY;
+  const startPos = geo.positions[ids[0]];
+  const endPos = geo.positions[ids[ids.length - 1]];
   const markers = [];
   const marker = (pos, x, y, label) => {
     if (!pos) return '';
@@ -2573,16 +2645,45 @@ function mapRouteMarkersHTML(route) {
       `<circle r="11"/><text y="0.5">${label}</text></g>`;
   };
   markers.push(marker(startPos, -34, -34, 'С'));
-  if (route.length > 1) markers.push(marker(endPos, 34, -34, 'Ф'));
-  return `<g class="map-route-markers" pointer-events="none">${markers.join('')}</g>`;
+  if (ids.length > 1) markers.push(marker(endPos, 34, -34, 'Ф'));
+  return `<g class="map-route-markers" pointer-events="none">${markers.join('')}</g>${mapRouteEventMarkersHTML(route)}`;
+}
+
+function mapRouteStepsHTML(calc) {
+  if (!calc.steps.length) return '';
+  const rows = calc.steps.map((step) => {
+    if (step.kind === 'start') {
+      return `<li>Старт: ${esc(mapHexName(step.id))} · (+) ${fmt(step.fatigueBefore)}</li>`;
+    }
+    if (step.kind === 'move') {
+      const routeText = `${esc(mapHexName(step.from))} → ${esc(mapHexName(step.to))}`;
+      if (step.impossible) return `<li class="is-warn">${routeText}: переход невозможен ((+) 100)</li>`;
+      return `<li>${routeText}: ${fmt(step.cost)} ЗС · (+) ${fmt(step.fatigueBefore)} → ${fmt(step.fatigueAfter)}</li>`;
+    }
+    if (step.kind === 'break') {
+      return `<li>Перерыв в ${esc(mapHexName(step.id))}: 1 ч · (+) ${fmt(step.fatigueBefore)} → ${fmt(step.fatigueAfter)}</li>`;
+    }
+    if (step.kind === 'rest') {
+      return step.available
+        ? `<li>Отдых в ${esc(mapHexName(step.id))}: (+) ${fmt(step.fatigueBefore)} → 0</li>`
+        : `<li class="is-warn">Отдых в ${esc(mapHexName(step.id))} недоступен: нужно ${fmt(CK.MAP_REST_HOURS || 6)} ч с начала пути или прошлого отдыха</li>`;
+    }
+    return '';
+  }).join('');
+  return `<details class="map-route-steps"><summary>Расчёт по шагам</summary><ol>${rows}</ol></details>`;
 }
 
 function mapRouteSummaryHTML(selected, route) {
-  const moves = mapRouteMoves(route);
+  const calc = mapRouteCalc(route);
   const stats = mapRouteAffected(selected, route);
   const affected = stats.filter((entry) => entry.count > 0).length;
+  const restHours = CK.MAP_REST_HOURS || 6;
+  const restTitle = calc.restReady
+    ? 'Отдых: полностью сбрасывает накопление (+)'
+    : `Отдых доступен после ${fmt(restHours)} ч с начала пути или прошлого отдыха; осталось ${fmt(calc.restWait)} ч`;
   const actions = route.length
     ? `<div class="map-route-actions">
+        <button class="map-clear" type="button" data-act="maprouterest"${calc.restReady ? '' : ' disabled'} title="${esc(restTitle)}">Отдых</button>
         <button class="map-clear" type="button" data-act="maproutecopy" title="Скопировать маршрут текстом">Копировать</button>
         <button class="map-clear" type="button" data-act="maprouteundo" title="Убрать последний шаг маршрута">← Шаг назад</button>
         <button class="map-clear" type="button" data-act="maprouteclear" title="Очистить маршрут">Сбросить</button>
@@ -2592,7 +2693,7 @@ function mapRouteSummaryHTML(selected, route) {
   if (!selected.length) {
     resourcesHTML = '<div class="map-route-empty">Выберите ресурсы в списке — здесь появится, сколько раз маршрут затронет каждый из них.</div>';
   } else if (!route.length) {
-    resourcesHTML = '<div class="map-route-empty">Маршрут не проложен. Включите «Рисовать маршрут» и нажмите на гекс, чтобы начать, затем на следующие локации.</div>';
+    resourcesHTML = '<div class="map-route-empty">Маршрут не проложен. Включите «Рисовать маршрут» и нажмите на гекс, чтобы начать, затем на следующие локации. Повторный клик по текущей локации ставит перерыв.</div>';
   } else {
     resourcesHTML = `<div class="map-route-res-list">${stats.map(({ item, count }) => {
       const countWord = `${fmt(count)} ${plural(count, 'раз', 'раза', 'раз')}`;
@@ -2605,30 +2706,71 @@ function mapRouteSummaryHTML(selected, route) {
     }).join('')}</div>`;
     if (!affected) resourcesHTML += '<div class="map-route-empty">Маршрут пока не затрагивает выбранные ресурсы.</div>';
   }
-  const metaText = route.length
-    ? `Перемещений: ${fmt(moves)}${stats.length ? ` · затронуто ресурсов: ${fmt(affected)} из ${fmt(stats.length)}` : ''} · сохраняется в браузере`
-    : 'Каждое перемещение — +1 ЗС · сохраняется в браузере';
+  const metaParts = [];
+  if (route.length) {
+    metaParts.push(`Переходов: ${fmt(calc.moves)}`);
+    if (calc.impossible) metaParts.push(`невозможных: ${fmt(calc.impossible)}`);
+    metaParts.push(`(+): ${fmt(calc.startFatigue)} → ${fmt(calc.finalFatigue)}`);
+    if (calc.breaks) metaParts.push(`перерывов: ${fmt(calc.breaks)} ч`);
+    if (calc.rests) metaParts.push(`отдых: ${fmt(calc.rests)}`);
+    metaParts.push(calc.restReady ? 'отдых доступен' : `до отдыха: ${fmt(calc.restWait)} ч`);
+    if (stats.length) metaParts.push(`затронуто ресурсов: ${fmt(affected)} из ${fmt(stats.length)}`);
+    metaParts.push('сохраняется в браузере');
+  } else {
+    metaParts.push(`1–4 ЗС за переход в зависимости от текущего (+) · отдых раз в ${fmt(restHours)} ч`);
+    metaParts.push('сохраняется в браузере');
+  }
+  const warnings = [];
+  if (calc.impossible) {
+    warnings.push(`<div class="map-route-warn">⚠ Переход при (+) 100 невозможен${calc.impossible > 1 ? ` (${fmt(calc.impossible)} шт.)` : ''}. Поставьте перерыв (1 ч = −${fmt(CK.MAP_FATIGUE_HOUR || 10)} (+)) или отдых.</div>`);
+  }
+  if (calc.invalidRests) {
+    warnings.push(`<div class="map-route-warn">⚠ Отдых доступен только раз в ${fmt(restHours)} ч — лишние метки не сработали.</div>`);
+  }
   return `<section class="map-route-summary" data-map-route-summary aria-label="Итоги маршрута">
     <div class="map-route-summary-head">
       <h3>Итоги маршрута</h3>
-      <span class="map-route-zs">Требуется ЗС: <b>${fmt(moves)}</b></span>
-      <span class="map-route-moves">${metaText}</span>
+      <span class="map-route-zs">Требуется ЗС: <b>${fmt(calc.totalZS)}</b></span>
+      <span class="map-route-moves">${metaParts.join(' · ')}</span>
       ${actions}
     </div>
+    ${warnings.join('')}
+    ${mapRouteStepsHTML(calc)}
     ${resourcesHTML}
   </section>`;
 }
 
 function mapRouteCopyText(route) {
   const list = mapRouteList();
-  const hexes = mapRouteByHex(list);
-  if (!hexes.length) return '';
-  const moves = mapRouteMoves(list);
+  const calc = mapRouteCalc(list);
+  if (!calc.steps.length) return '';
   const lines = [
-    `Маршрут: ${hexes.length} ${plural(hexes.length, 'локация', 'локации', 'локаций')}, переходов: ${fmt(moves)}`
+    `Маршрут: переходов ${fmt(calc.moves)}, требуется ЗС: ${fmt(calc.totalZS)}`,
+    `Атрибут: ${calc.attr.label} (прибавка (+) +${fmt(calc.attr.gain)} за переход), стартовое (+): ${fmt(calc.startFatigue)}, итоговое (+): ${fmt(calc.finalFatigue)}`
   ];
-  hexes.forEach((hex, index) => {
-    lines.push(`${index + 1}. ${hex.name}`);
+  if (calc.breaks || calc.rests) {
+    lines.push(`Перерывов: ${fmt(calc.breaks)} ч, отдых: ${fmt(calc.rests)}`);
+  }
+  if (calc.impossible) lines.push(`Невозможных переходов при (+) 100: ${fmt(calc.impossible)}`);
+  const locationCount = mapRouteLocationIds(list).length;
+  lines.push('', `Локаций: ${fmt(locationCount)}`);
+  let locNum = 0;
+  calc.steps.forEach((step) => {
+    if (step.kind === 'start') {
+      locNum += 1;
+      lines.push(`${locNum}. ${mapHexName(step.id)}`);
+    } else if (step.kind === 'move') {
+      locNum += 1;
+      lines.push(step.impossible
+        ? `${locNum}. ${mapHexName(step.to)} — переход невозможен ((+) 100)`
+        : `${locNum}. ${mapHexName(step.to)} — ${fmt(step.cost)} ЗС ((+) ${fmt(step.fatigueBefore)}→${fmt(step.fatigueAfter)})`);
+    } else if (step.kind === 'break') {
+      lines.push(`   • Перерыв в ${mapHexName(step.id)}: 1 ч ((+) ${fmt(step.fatigueBefore)}→${fmt(step.fatigueAfter)})`);
+    } else if (step.kind === 'rest') {
+      lines.push(step.available
+        ? `   • Отдых в ${mapHexName(step.id)}: (+) ${fmt(step.fatigueBefore)}→0`
+        : `   • Отдых в ${mapHexName(step.id)} недоступен (нужно ${fmt(CK.MAP_REST_HOURS || 6)} ч)`);
+    }
   });
   const stats = mapRouteAffected(mapSelectedList(), list).filter((entry) => entry.count > 0);
   if (stats.length) {
@@ -2656,24 +2798,50 @@ async function copyMapRoute() {
 }
 
 function mapRouteSet(nextRoute) {
-  state.mapRoute = (Array.isArray(nextRoute) ? nextRoute : []).slice(0, 500);
+  state.mapRoute = CK.mapNormalizeRoute
+    ? CK.mapNormalizeRoute(nextRoute)
+    : (Array.isArray(nextRoute) ? nextRoute : []).slice(0, 500);
   saveState();
   renderMap({ preserveScroll: true });
 }
 
 function mapRouteAddHex(hexId) {
-  const allowed = new Set((CK.MAP_LOCATIONS || []).map((hex) => hex.id));
+  const allowed = CK.MAP_LOCATION_IDS || new Set((CK.MAP_LOCATIONS || []).map((hex) => hex.id));
   if (!allowed.has(hexId)) return;
   const route = mapRouteList();
   if (!route.length) {
     mapRouteSet([hexId]);
     return;
   }
-  const last = route[route.length - 1];
-  if (last === hexId) return;
-  const path = CK.mapShortestPath ? CK.mapShortestPath(last, hexId) : null;
+  const current = mapRouteLastLocation(route);
+  if (!current) {
+    mapRouteSet([hexId]);
+    return;
+  }
+  if (current === hexId) {
+    route.push({ type: 'break', id: current });
+    mapRouteSet(route);
+    return;
+  }
+  const path = CK.mapShortestPath ? CK.mapShortestPath(current, hexId) : null;
   if (!path || path.length < 2) return;
   mapRouteSet(route.concat(path.slice(1)));
+}
+
+function mapRouteAddRest() {
+  const route = mapRouteList();
+  const calc = mapRouteCalc(route);
+  if (!calc.currentLocation) {
+    toast('Сначала проложите маршрут');
+    return;
+  }
+  if (!calc.restReady) {
+    toast(`Отдых доступен через ${fmt(calc.restWait)} ч (1 перерыв = 1 ч)`);
+    return;
+  }
+  route.push({ type: 'rest', id: calc.currentLocation });
+  mapRouteSet(route);
+  toast('Отдых добавлен: накопление (+) сброшено');
 }
 
 function mapBadgesHTML(hits) {
@@ -2848,6 +3016,7 @@ function mapExportColors() {
     accent: mapExportCssVar('--accent', '#8a5a2b'),
     accentSoft: mapExportCssVar('--accent-soft', '#f0e3d2'),
     accentInk: mapExportCssVar('--accent-ink', '#6b431f'),
+    good: mapExportCssVar('--good', '#3f7a4f'),
     routeArrow: mapExportCssVar('--route-arrow', '#d62828')
   };
 }
@@ -2948,6 +3117,32 @@ function mapExportBadgesHTML(hits, colors) {
   }).join('')}</g>`;
 }
 
+function mapExportRoutePill(pos, dx, label, fill, colors) {
+  if (!pos) return '';
+  const width = Math.max(20, String(label).length * 7 + 10);
+  const x = pos.x + dx;
+  return `<g transform="translate(${x.toFixed(1)},${pos.y.toFixed(1)})">` +
+    `<rect x="${(-width / 2).toFixed(1)}" y="-9" width="${width.toFixed(1)}" height="18" rx="9" fill="${fill}" stroke="${colors.bg}" stroke-width="2"/>` +
+    `<text y="3.5" fill="#fff" font-family="${MAP_EXPORT_FONT_SANS}" font-size="10" font-weight="700" text-anchor="middle">${esc(label)}</text></g>`;
+}
+
+function mapExportRouteEventsHTML(route, colors) {
+  const geo = CK.MAP_GEOMETRY;
+  const events = mapRouteEventsByHex(route);
+  const groups = [];
+  events.forEach((item, hexId) => {
+    const pos = geo.positions[hexId];
+    if (!pos) return;
+    if (item.breaks) {
+      groups.push(mapExportRoutePill(pos, -58, item.breaks > 1 ? `П×${item.breaks}` : 'П', colors.accent, colors));
+    }
+    if (item.rests) {
+      groups.push(mapExportRoutePill(pos, 58, item.rests > 1 ? `О×${item.rests}` : 'О', colors.good, colors));
+    }
+  });
+  return groups.length ? `<g>${groups.join('')}</g>` : '';
+}
+
 // Автономный SVG карты (без внешних CSS) для растрирования в canvas.
 function mapExportSvg(selected, route) {
   const geo = CK.MAP_GEOMETRY;
@@ -2980,16 +3175,18 @@ function mapExportSvg(selected, route) {
           `fill="${colors.routeArrow}" stroke="${colors.bg}" stroke-width="3" stroke-linejoin="round" paint-order="stroke"/>`;
       }).join('')}</g>`
     : '';
-  const routeMarkers = routeList.length
+  const routeIds = mapRouteLocationIds(routeList);
+  const routeMarkers = routeIds.length
     ? `<g>${[
-        { pos: geo.positions[routeList[0]], dx: -34, label: 'С' },
-        ...(routeList.length > 1 ? [{ pos: geo.positions[routeList[routeList.length - 1]], dx: 34, label: 'Ф' }] : [])
+        { pos: geo.positions[routeIds[0]], dx: -34, label: 'С' },
+        ...(routeIds.length > 1 ? [{ pos: geo.positions[routeIds[routeIds.length - 1]], dx: 34, label: 'Ф' }] : [])
       ].filter((item) => item.pos).map(({ pos, dx, label }) => (
         `<g transform="translate(${(pos.x + dx).toFixed(1)},${(pos.y - 34).toFixed(1)})">` +
         `<circle r="11" fill="${colors.accent}" stroke="${colors.bg}" stroke-width="2"/>` +
         `<text y="3.5" fill="#fff" font-family="${MAP_EXPORT_FONT_SANS}" font-size="10" font-weight="700" text-anchor="middle">${esc(label)}</text></g>`
       )).join('')}</g>`
     : '';
+  const routeEvents = mapExportRouteEventsHTML(routeList, colors);
 
   const hexes = CK.MAP_LOCATIONS.map((hex) => {
     const pos = geo.positions[hex.id];
@@ -3032,7 +3229,7 @@ function mapExportSvg(selected, route) {
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${Math.ceil(vbW)}" height="${Math.ceil(vbH)}" ` +
     `viewBox="${geo.viewBox}"><defs>${defs.join('')}</defs>` +
     `<rect x="${vbX}" y="${vbY}" width="${vbW}" height="${vbH}" fill="${colors.bg}"/>` +
-    `${lines}${routeLines}${hexes}${routeArrows}${routeMarkers}</svg>`;
+    `${lines}${routeLines}${hexes}${routeArrows}${routeMarkers}${routeEvents}</svg>`;
 }
 
 function mapExportLayout(selected) {
@@ -3097,6 +3294,7 @@ async function mapExportCanvas(selected, route) {
   const layout = mapExportLayout(selected);
   const colors = mapExportColors();
   const routeList = Array.isArray(route) ? route : [];
+  const routeCalc = mapRouteCalc(routeList);
   const scale = 2;
   const canvas = document.createElement('canvas');
   canvas.width = Math.ceil(layout.width * scale);
@@ -3119,10 +3317,12 @@ async function mapExportCanvas(selected, route) {
   ctx.fillText('Карта мира · Эон Света', layout.padX, 31);
   ctx.fillStyle = colors.muted;
   ctx.font = `12px ${MAP_EXPORT_FONT_SANS}`;
-  const routeNote = routeList.length ? ` · маршрут: ${mapRouteMoves(routeList)} ЗС` : '';
+  const routeNote = routeList.length
+    ? ` · маршрут: ${fmt(routeCalc.totalZS)} ЗС${routeCalc.impossible ? ` (невозможных переходов: ${fmt(routeCalc.impossible)})` : ''}`
+    : '';
   const subtitle = selected.length
     ? `Выбранные ресурсы: ${selected.length}${routeNote} · ${date}`
-    : (routeList.length ? `Маршрут: ${mapRouteMoves(routeList)} ЗС · ${date}` : `Ресурсы не выбраны · ${date}`);
+    : (routeList.length ? `Маршрут: ${fmt(routeCalc.totalZS)} ЗС${routeCalc.impossible ? ` (невозможно: ${fmt(routeCalc.impossible)})` : ''} · ${date}` : `Ресурсы не выбраны · ${date}`);
   ctx.fillText(subtitle, layout.padX, 50);
 
   const dividerY = layout.headerH + layout.height + 8;
@@ -3144,7 +3344,7 @@ async function mapExportCanvas(selected, route) {
   ctx.font = `600 13px ${MAP_EXPORT_FONT_SANS}`;
   ctx.fillText(
     routeList.length
-      ? `Ресурсы на карте · сколько раз затронет маршрут (${mapRouteMoves(routeList)} ЗС)`
+      ? `Ресурсы на карте · сколько раз затронет маршрут (${fmt(routeCalc.totalZS)} ЗС${routeCalc.impossible ? `, невозможно: ${fmt(routeCalc.impossible)}` : ''})`
       : 'Ресурсы на карте · редкость и шанс',
     layout.padX,
     layout.legendTop + 18
@@ -3404,6 +3604,9 @@ function renderMap(options) {
   const active = document.activeElement;
   const activeRes = active && active.dataset ? (active.dataset.mapRes || '') : '';
   const keepFocus = !!(active && active.id === 'mapSearch');
+  const keepFocusId = active && (active.id === 'mapRouteAttr' || active.id === 'mapRouteFatigue')
+    ? active.id
+    : '';
   const caret = keepFocus ? active.selectionStart : null;
   const prevList = detail.querySelector('.map-picker-list');
   const panelScroll = prevList ? prevList.scrollTop : 0;
@@ -3418,6 +3621,23 @@ function renderMap(options) {
   const data = mapPickerState();
   const selected = data.selected;
   const route = mapRouteList();
+  const fatigueAttrs = CK.MAP_FATIGUE_ATTRS || [];
+  const currentAttr = CK.mapFatigueAttr ? CK.mapFatigueAttr(state.mapRouteAttr) : { id: 'body', label: 'Тело', gain: 10 };
+  const showRouteSettings = state.mapRouteMode || route.length > 0;
+  const routeSettingsHTML = showRouteSettings
+    ? `<div class="map-route-settings">
+        <label class="map-route-field" for="mapRouteAttr">
+          <span>Старший атрибут</span>
+          <select id="mapRouteAttr" title="Старший открытый атрибут ветви: он задаёт прибавку (+) (Reverse Stamina) за переход">${fatigueAttrs.map((attr) => (
+            `<option value="${esc(attr.id)}"${attr.id === currentAttr.id ? ' selected' : ''}>${esc(attr.label)} (+${fmt(attr.gain)})</option>`
+          )).join('')}</select>
+        </label>
+        <label class="map-route-field" for="mapRouteFatigue">
+          <span>Текущее (+)</span>
+          <input id="mapRouteFatigue" type="number" inputmode="numeric" min="0" max="${CK.MAP_FATIGUE_MAX || 100}" step="1" value="${fmt(state.mapRouteFatigue || 0)}" title="Текущее накопление Reverse Stamina (+) перед началом маршрута; при 100 переход невозможен">
+        </label>
+      </div>`
+    : '';
   const fullscreen = mapIsFullscreen();
   const selectableAtlas = mapSelectableAtlas();
   const metaText = `${(CK.MAP_LOCATIONS || []).length} локаций · ${fmt(selectableAtlas.length)} ресурсов с локациями в атласе`;
@@ -3457,9 +3677,10 @@ function renderMap(options) {
               <input type="checkbox" id="mapRouteMode"${state.mapRouteMode ? ' checked' : ''}>
               <span>Рисовать маршрут</span>
             </label>
+            ${routeSettingsHTML}
             <span class="map-route-tip">${state.mapRouteMode
-              ? 'Клик по гексу продолжает маршрут; каждое перемещение — +1 ЗС. Список ресурсов локации открывается кнопкой «☰ Локации».'
-              : 'Отдельный режим: включите галочку и кликайте по гексам, чтобы проложить путь. Каждое перемещение — +1 ЗС.'}</span>
+              ? `Клик по гексу продолжает маршрут; повторный клик по текущей локации — перерыв на 1 час (−${fmt(CK.MAP_FATIGUE_HOUR || 10)} (+)). Отдых доступен раз в ${fmt(CK.MAP_REST_HOURS || 6)} ч и сбрасывает (+). Список ресурсов локации — кнопкой «☰ Локации».`
+              : 'Отдельный режим: включите галочку и кликайте по гексам, чтобы проложить путь. Стоимость перехода зависит от накопления (+); повторный клик по текущей локации ставит перерыв.'}</span>
           </div>
           <div class="map-bulk">
             <button class="btn ghost small" type="button" data-act="mapmarkview"${canMarkView ? '' : ' disabled'} title="Отметить на карте ресурсы рецептов, отмеченных «★ В сводке». Ресурсы, доступные везде, не отмечаются.">Отметить всё в выборке</button>
@@ -3511,6 +3732,11 @@ function renderMap(options) {
       if (caret != null) {
         try { input.setSelectionRange(caret, caret); } catch (err) { /* ignore */ }
       }
+    }
+  } else if (keepFocusId) {
+    const field = document.getElementById(keepFocusId);
+    if (field && detail.contains(field)) {
+      try { field.focus({ preventScroll: true }); } catch (err) { field.focus(); }
     }
   } else if (activeRes) {
     const target = Array.prototype.slice.call(detail.querySelectorAll('[data-map-res]'))
@@ -4619,6 +4845,7 @@ function shareMapSelected(raw) {
 }
 
 function shareMapRoute(raw) {
+  if (CK.mapNormalizeRoute) return CK.mapNormalizeRoute(raw);
   const allowed = new Set((CK.MAP_LOCATIONS || []).map((hex) => hex.id));
   return (Array.isArray(raw) ? raw : [])
     .filter((id) => typeof id === 'string' && allowed.has(id))
@@ -5498,6 +5725,10 @@ detail.addEventListener('click', (event) => {
     copyMapRoute();
     return;
   }
+  if (action === 'maprouterest') {
+    mapRouteAddRest();
+    return;
+  }
   if (action === 'maprouteundo') {
     const route = mapRouteList();
     if (route.length) {
@@ -5707,6 +5938,24 @@ detail.addEventListener('input', (event) => {
 });
 
 detail.addEventListener('change', (event) => {
+  if (event.target.id === 'mapRouteAttr') {
+    const attrs = CK.MAP_FATIGUE_ATTRS || [];
+    const attrId = event.target.value;
+    state.mapRouteAttr = attrs.some((attr) => attr.id === attrId)
+      ? attrId
+      : (attrs[0] ? attrs[0].id : 'body');
+    saveState();
+    renderMap({ preserveScroll: true });
+    return;
+  }
+  if (event.target.id === 'mapRouteFatigue') {
+    state.mapRouteFatigue = CK.mapFatigueClamp
+      ? CK.mapFatigueClamp(event.target.value)
+      : Math.max(0, Math.min(100, Math.round(Number(event.target.value) || 0)));
+    saveState();
+    renderMap({ preserveScroll: true });
+    return;
+  }
   if (event.target.id === 'mapRouteMode') {
     state.mapRouteMode = event.target.checked;
     saveState();

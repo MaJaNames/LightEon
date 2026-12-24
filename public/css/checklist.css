@@ -771,6 +771,8 @@ button.catalog-item:focus-visible {
   white-space: nowrap;
 }
 .map-clear:hover { border-color: var(--accent); background: var(--accent-soft); }
+.map-clear:disabled { opacity: .45; cursor: default; }
+.map-clear:disabled:hover { border-color: var(--line); background: var(--bg-elev); }
 .map-route-controls {
   display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px;
   margin-top: 8px; padding: 6px 9px; border: 1px dashed var(--line); border-radius: 9px;
@@ -781,7 +783,15 @@ button.catalog-item:focus-visible {
 }
 .map-route-check { display: inline-flex; align-items: center; gap: 6px; flex: none; cursor: pointer; color: var(--accent-ink); font-weight: 600; }
 .map-route-check input { width: 15px; height: 15px; margin: 0; accent-color: var(--accent); cursor: pointer; }
-.map-route-tip { min-width: 0; color: var(--muted); font-size: 11px; }
+.map-route-settings { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 5px 10px; flex: 1 1 auto; min-width: 0; }
+.map-route-field { display: inline-flex; align-items: center; gap: 5px; color: var(--muted); font-size: 11px; white-space: nowrap; }
+.map-route-field select, .map-route-field input {
+  height: 26px; padding: 2px 6px; border: 1px solid var(--line); border-radius: 7px;
+  background: var(--panel); color: var(--ink); font-size: 11px; outline: none;
+}
+.map-route-field select:focus, .map-route-field input:focus { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); }
+.map-route-field input { width: 58px; font: 600 11px/1 ui-monospace, Consolas, monospace; }
+.map-route-tip { flex: 1 1 100%; min-width: 0; color: var(--muted); font-size: 11px; }
 .map-route-summary {
   margin-top: 10px; padding: 9px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg-elev);
 }
@@ -791,6 +801,14 @@ button.catalog-item:focus-visible {
 .map-route-zs b { color: var(--accent-ink); font: 700 13px/1 ui-monospace, Consolas, monospace; }
 .map-route-moves { color: var(--muted); font-size: 11px; }
 .map-route-actions { display: flex; flex-wrap: wrap; gap: 5px; margin-left: auto; }
+.map-route-warn {
+  margin-top: 6px; padding: 5px 8px; border: 1px solid color-mix(in srgb, var(--danger) 35%, var(--line));
+  border-radius: 7px; background: var(--danger-soft); color: var(--danger); font-size: 11px; line-height: 1.4;
+}
+.map-route-steps { margin-top: 6px; font-size: 11px; color: var(--muted); }
+.map-route-steps summary { cursor: pointer; color: var(--accent-ink); font-weight: 600; }
+.map-route-steps ol { margin: 5px 0 0; padding-left: 18px; display: grid; gap: 2px; max-height: 150px; overflow: auto; scrollbar-width: thin; }
+.map-route-steps li.is-warn { color: var(--danger); font-weight: 600; }
 .map-route-res-list { display: flex; flex-wrap: wrap; gap: 4px 6px; margin-top: 7px; max-height: 112px; overflow: auto; scrollbar-width: thin; }
 .map-route-res {
   display: inline-flex; align-items: center; gap: 4px; max-width: 100%;
@@ -884,6 +902,9 @@ button.catalog-item:focus-visible {
 }
 .map-route-marker circle { fill: var(--accent); stroke: var(--panel); stroke-width: 2; }
 .map-route-marker text { fill: #fff; font: 700 10px/1 ui-sans-serif, system-ui, sans-serif; text-anchor: middle; dominant-baseline: central; }
+.map-route-marker.map-route-pill rect { fill: var(--accent); stroke: var(--panel); stroke-width: 2; }
+.map-route-marker.map-route-pill.is-rest rect { fill: var(--good); }
+.map-route-marker.map-route-pill text { font-size: 9.5px; }
 .map-page.route-mode .map-hex { cursor: crosshair; }
 .map-hex { cursor: pointer; outline: none; transition: opacity .15s; }
 .map-hex-base { fill: var(--bg-elev); }
@@ -1420,6 +1441,13 @@ label.field input:focus, label.field select:focus, .edit-row input:focus, .edit-
   .map-jump-btn { border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); background: var(--accent-soft); color: var(--accent-ink); }
   .map-bulk { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 8px; }
   .map-bulk .btn { min-height: 40px; padding: 6px 8px; font-size: 11.5px; line-height: 1.25; white-space: normal; }
+  .map-route-controls { gap: 6px 8px; padding: 8px 9px; }
+  .map-route-settings { flex: 1 1 100%; }
+  .map-route-field { flex: 1 1 140px; justify-content: space-between; }
+  .map-route-field select, .map-route-field input { min-height: 34px; font-size: 12px; }
+  .map-route-field input { width: 68px; font-size: 14px; }
+  .map-route-actions { width: 100%; margin-left: 0; }
+  .map-route-actions .map-clear { flex: 1 1 auto; min-height: 34px; padding: 6px 9px; border-radius: 8px; font-size: 11.5px; }
   .map-bulk-note { display: none; }
   .map-legend-hint { min-height: 34px; margin-top: 7px; font-size: 11px; line-height: 1.4; }
   .map-legend-list {

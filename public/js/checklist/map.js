@@ -115,6 +115,141 @@
     return null;
   }
 
+  const MAP_LOCATION_IDS = new Set(MAP_LOCATIONS.map((hex) => hex.id));
+
+  const MAP_FATIGUE_ATTRS = [
+    { id: 'body', label: 'Тело', gain: 10 },
+    { id: 'tel', label: 'Телесность', gain: 8 },
+    { id: 'adapt', label: 'Адаптивность', gain: 6 },
+    { id: 'refl', label: 'Рефлексивность', gain: 5 },
+    { id: 'retro', label: 'Ретроспективность', gain: 4 }
+  ];
+  const MAP_FATIGUE_MAX = 100;
+  const MAP_FATIGUE_HOUR = 10;
+  const MAP_REST_HOURS = 6;
+
+  function mapFatigueAttr(id) {
+    return MAP_FATIGUE_ATTRS.find((attr) => attr.id === id) || MAP_FATIGUE_ATTRS[0];
+  }
+
+  function mapFatigueClamp(value) {
+    const num = Math.round(Number(value) || 0);
+    return Math.max(0, Math.min(MAP_FATIGUE_MAX, num));
+  }
+
+  // null означает, что при таком накоплении (+) переход невозможен.
+  function mapTravelCost(fatigue) {
+    const value = mapFatigueClamp(fatigue);
+    if (value >= MAP_FATIGUE_MAX) return null;
+    if (value <= 40) return 1;
+    if (value <= 60) return 2;
+    if (value <= 80) return 3;
+    return 4;
+  }
+
+  // Позиции маршрута хранятся строками id, события — объектами { type, id }.
+  function mapNormalizeRoute(raw) {
+    const out = [];
+    let current = '';
+    (Array.isArray(raw) ? raw : []).forEach((entry) => {
+      if (out.length >= 500) return;
+      if (typeof entry === 'string' && MAP_LOCATION_IDS.has(entry)) {
+        out.push(entry);
+        current = entry;
+        return;
+      }
+      if (!entry || typeof entry !== 'object' || !current) return;
+      const type = entry.type === 'break' || entry.type === 'rest' ? entry.type : '';
+      if (type) out.push({ type, id: current });
+    });
+    return out;
+  }
+
+  function mapRouteCalc(rawRoute, attrId, startFatigue) {
+    const route = mapNormalizeRoute(rawRoute);
+    const attr = mapFatigueAttr(attrId);
+    const start = mapFatigueClamp(startFatigue);
+    let fatigue = start;
+    let totalZS = 0;
+    let moves = 0;
+    let breaks = 0;
+    let rests = 0;
+    let impossible = 0;
+    let invalidRests = 0;
+    let hoursSinceRest = 0;
+    let current = '';
+    const steps = [];
+    route.forEach((entry) => {
+      if (typeof entry === 'string') {
+        if (!current) {
+          current = entry;
+          steps.push({ kind: 'start', id: entry, fatigueBefore: fatigue, fatigueAfter: fatigue });
+          return;
+        }
+        moves += 1;
+        const before = fatigue;
+        const cost = mapTravelCost(before);
+        if (cost == null) {
+          impossible += 1;
+          steps.push({
+            kind: 'move', from: current, to: entry, cost: 0, impossible: true,
+            fatigueBefore: before, fatigueAfter: fatigue
+          });
+        } else {
+          totalZS += cost;
+          fatigue = Math.min(MAP_FATIGUE_MAX, fatigue + attr.gain);
+          steps.push({
+            kind: 'move', from: current, to: entry, cost, impossible: false,
+            fatigueBefore: before, fatigueAfter: fatigue
+          });
+        }
+        current = entry;
+        return;
+      }
+      if (entry.type === 'break') {
+        breaks += 1;
+        hoursSinceRest += 1;
+        const before = fatigue;
+        fatigue = Math.max(0, fatigue - MAP_FATIGUE_HOUR);
+        steps.push({
+          kind: 'break', id: current, fatigueBefore: before, fatigueAfter: fatigue,
+          hoursSinceRest
+        });
+        return;
+      }
+      const before = fatigue;
+      const available = hoursSinceRest >= MAP_REST_HOURS;
+      if (available) {
+        rests += 1;
+        fatigue = 0;
+        hoursSinceRest = 0;
+      } else {
+        invalidRests += 1;
+      }
+      steps.push({
+        kind: 'rest', id: current, available, fatigueBefore: before, fatigueAfter: fatigue,
+        hoursSinceRest
+      });
+    });
+    return {
+      route,
+      attr,
+      startFatigue: start,
+      finalFatigue: fatigue,
+      totalZS,
+      moves,
+      breaks,
+      rests,
+      impossible,
+      invalidRests,
+      hoursSinceRest,
+      restReady: hoursSinceRest >= MAP_REST_HOURS,
+      restWait: Math.max(0, MAP_REST_HOURS - hoursSinceRest),
+      currentLocation: current,
+      steps
+    };
+  }
+
   const MAP_GEOMETRY = (() => {
     const positions = {};
     MAP_LOCATIONS.forEach((hex) => { positions[hex.id] = mapHexPosition(hex); });
@@ -179,6 +314,16 @@
     MAP_LOCATIONS,
     MAP_LINKS,
     MAP_ADJACENCY,
+    MAP_LOCATION_IDS,
+    MAP_FATIGUE_ATTRS,
+    MAP_FATIGUE_MAX,
+    MAP_FATIGUE_HOUR,
+    MAP_REST_HOURS,
+    mapFatigueAttr,
+    mapFatigueClamp,
+    mapTravelCost,
+    mapNormalizeRoute,
+    mapRouteCalc,
     mapShortestPath,
     MAP_HEX_POINTS,
     MAP_GEOMETRY,
