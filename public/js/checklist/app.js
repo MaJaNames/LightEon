@@ -2844,6 +2844,32 @@ function mapRouteAddRest() {
   toast('Отдых добавлен: накопление (+) сброшено');
 }
 
+// ПКМ по гексу: на текущей локации сначала снимает привал (перерыв/отдых),
+// иначе отменяет ход к этой локации, обрезая маршрут перед ней.
+function mapRouteCancelToHex(hexId) {
+  const route = mapRouteList();
+  if (!hexId || !route.length) return false;
+  let lastIdx = -1;
+  let lastLocIdx = -1;
+  for (let i = 0; i < route.length; i += 1) {
+    if (typeof route[i] === 'string') {
+      lastLocIdx = i;
+      if (route[i] === hexId) lastIdx = i;
+    }
+  }
+  if (lastIdx < 0) return false;
+  if (lastIdx === lastLocIdx && route.length - 1 > lastLocIdx) {
+    const removed = route[route.length - 1];
+    mapRouteSet(route.slice(0, route.length - 1));
+    toast(removed && removed.type === 'rest' ? 'Отдых отменён' : 'Перерыв отменён');
+    return true;
+  }
+  const next = lastIdx === 0 ? [route[0]] : route.slice(0, lastIdx);
+  if (next.length === route.length) return false;
+  mapRouteSet(next);
+  return true;
+}
+
 function mapBadgesHTML(hits) {
   if (!hits.length) return '';
   const shown = hits.length > MAP_BADGE_LIMIT
@@ -3679,8 +3705,8 @@ function renderMap(options) {
             </label>
             ${routeSettingsHTML}
             <span class="map-route-tip">${state.mapRouteMode
-              ? `Клик по гексу продолжает маршрут; повторный клик по текущей локации — перерыв на 1 час (−${fmt(CK.MAP_FATIGUE_HOUR || 10)} (+)). Отдых доступен раз в ${fmt(CK.MAP_REST_HOURS || 6)} ч и сбрасывает (+). Список ресурсов локации — кнопкой «☰ Локации».`
-              : 'Отдельный режим: включите галочку и кликайте по гексам, чтобы проложить путь. Стоимость перехода зависит от накопления (+); повторный клик по текущей локации ставит перерыв.'}</span>
+              ? `Клик по гексу продолжает маршрут; повторный клик по текущей локации — перерыв на 1 час (−${fmt(CK.MAP_FATIGUE_HOUR || 10)} (+)). ПКМ по гексу — отменить ход к нему или убрать привал. Отдых доступен раз в ${fmt(CK.MAP_REST_HOURS || 6)} ч и сбрасывает (+). Список ресурсов локации — кнопкой «☰ Локации».`
+              : 'Отдельный режим: включите галочку и кликайте по гексам, чтобы проложить путь. Стоимость перехода зависит от накопления (+); повторный клик по текущей локации ставит перерыв, ПКМ по гексу отменяет ход к нему или привал.'}</span>
           </div>
           <div class="map-bulk">
             <button class="btn ghost small" type="button" data-act="mapmarkview"${canMarkView ? '' : ' disabled'} title="Отметить на карте ресурсы рецептов, отмеченных «★ В сводке». Ресурсы, доступные везде, не отмечаются.">Отметить всё в выборке</button>
@@ -6098,6 +6124,19 @@ detail.addEventListener('compositionend', (event) => {
     saveState();
     refreshMapPicker();
   }
+});
+
+detail.addEventListener('contextmenu', (event) => {
+  const locEl = event.target.closest ? event.target.closest('[data-map-loc]') : null;
+  if (!locEl) return;
+  const route = mapRouteList();
+  const hexId = locEl.dataset.mapLoc || '';
+  const inRoute = route.some((entry) => entry === hexId);
+  if (!state.mapRouteMode && !inRoute) return;
+  event.preventDefault();
+  if (!route.length) return;
+  const changed = mapRouteCancelToHex(hexId);
+  if (!changed && state.mapRouteMode && !inRoute) toast('Этой локации нет в маршруте');
 });
 
 detail.addEventListener('keydown', (event) => {
