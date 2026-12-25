@@ -48,6 +48,14 @@ function syncAllFromInventory(inv) {
   state.recipes.forEach((recipe) => syncRecipeFromInventory(recipe, inv));
 }
 
+function normalizeSettings(raw) {
+  const src = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
+  return {
+    confirmDelete: !!src.confirmDelete,
+    compactList: !!src.compactList
+  };
+}
+
 function normalizeFilterList(raw, allowed) {
   const values = Array.isArray(raw) ? raw : (raw == null || raw === '' ? [] : [raw]);
   const picked = new Set(values.map((value) => String(value)));
@@ -161,7 +169,8 @@ function blankState() {
     mapRouteFatigue: 0,
     mapRouteSteps: false,
     mapRouteSlots: [],
-    mapQuery: ''
+    mapQuery: '',
+    settings: normalizeSettings()
   };
 }
 
@@ -264,7 +273,8 @@ function loadState() {
             : Math.max(0, Math.min(100, Math.round(Number(data.mapRouteFatigue) || 0))),
           mapRouteSteps: !!data.mapRouteSteps,
           mapRouteSlots: normalizeMapRouteSlots(data.mapRouteSlots),
-          mapQuery: typeof data.mapQuery === 'string' ? data.mapQuery.slice(0, 200) : ''
+          mapQuery: typeof data.mapQuery === 'string' ? data.mapQuery.slice(0, 200) : '',
+          settings: normalizeSettings(data.settings)
         };
         loaded.recipes.forEach((recipe) => syncRecipeFromInventory(recipe, inventory));
         return loaded;
@@ -308,7 +318,8 @@ function saveState() {
       mapRouteFatigue: state.mapRouteFatigue || 0,
       mapRouteSteps: !!state.mapRouteSteps,
       mapRouteSlots: normalizeMapRouteSlots(state.mapRouteSlots),
-      mapQuery: state.mapQuery || ''
+      mapQuery: state.mapQuery || '',
+      settings: normalizeSettings(state.settings)
     }));
     return true;
   } catch (err) {
@@ -404,7 +415,7 @@ function mergeImported(parsed) {
   Object.assign(CK, {
     state, invAmount, setInvAmount, buildInventory, syncRecipeFromInventory,
     syncAllFromInventory, blankState, normalizeRecipe, loadState, saveState,
-    normalizeFilterList, toggleFilterList,
+    normalizeFilterList, toggleFilterList, normalizeSettings,
     recipeTitleKey, findRecipeMatch, todayDeleted, normalizeDeletedList,
     stats, mergeParsed, normalizeIncoming, mergeImported, normalizeMapRouteSlots
   });

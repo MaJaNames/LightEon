@@ -18,6 +18,10 @@
     ess:   { min: 200, max: 600 }
   };
 
+  const STORAGE_KEY = 'eon-incubation-v1';
+  const CHECKLIST_KEY = 'eon-recipe-checklist-v1';
+  const RARITY_CODES = { Wood: 'Д', Bronze: 'Б', Silver: 'С', Gold: 'З', Sky: 'Н' };
+
   const state = {
     target: 'Wood',
     amounts: {}
@@ -31,8 +35,11 @@
   const totalExactEl = document.getElementById('totalExact');
   const chanceValueEl = document.getElementById('chanceValue');
   const chanceDetailEl = document.getElementById('chanceDetail');
+  const chanceAdviceEl = document.getElementById('chanceAdvice');
   const limitsEl = document.getElementById('limitsInfo');
   const resetBtn = document.getElementById('resetBtn');
+  const invFillBtn = document.getElementById('invFillBtn');
+  const invFillNote = document.getElementById('invFillNote');
 
   function rarityIndex(id) {
     return RARITIES.findIndex((rarity) => rarity.id === id);
@@ -40,6 +47,54 @@
 
   function uniqueId(prefix, rarity) {
     return prefix + '-' + rarity.id;
+  }
+
+  function sanitizeAmountInput(value) {
+    return String(value == null ? '' : value).replace(/\s+/g, '').slice(0, 30);
+  }
+
+  function loadSaved() {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (!raw) return null;
+      const data = JSON.parse(raw);
+      return data && typeof data === 'object' ? data : null;
+    } catch (err) {
+      return null;
+    }
+  }
+
+  function saveState() {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify({
+        version: 1,
+        target: state.target,
+        amounts: state.amounts
+      }));
+    } catch (err) { /* localStorage может быть недоступен */ }
+  }
+
+  function applySaved() {
+    const saved = loadSaved();
+    if (!saved) return;
+    if (rarityIndex(saved.target) >= 0) state.target = saved.target;
+    const amounts = saved.amounts && typeof saved.amounts === 'object' ? saved.amounts : {};
+    RARITIES.forEach((rarity) => {
+      const src = amounts[rarity.id];
+      if (!src || typeof src !== 'object') return;
+      state.amounts[rarity.id] = {
+        ess: sanitizeAmountInput(src.ess),
+        cores: sanitizeAmountInput(src.cores)
+      };
+    });
+  }
+
+  function syncRarityPicker() {
+    picker.querySelectorAll('.rarity-btn').forEach((btn) => {
+      const active = btn.dataset.rarity === state.target;
+      btn.classList.toggle('is-active', active);
+      btn.setAttribute('aria-checked', active ? 'true' : 'false');
+    });
   }
 
   function parseAmount(raw) {
@@ -56,6 +111,11 @@
     const factor = Math.pow(10, digits);
     const rounded = Math.round((value + Number.EPSILON) * factor) / factor;
     return rounded.toLocaleString('ru-RU', { maximumFractionDigits: digits });
+  }
+
+  // Округляем вверх до сотых, чтобы подсказка гарантированно покрывала нехватку ИП.
+  function formatMaterialAmount(value) {
+    return formatNumber(Math.ceil(value * 100 - 1e-9) / 100, 2);
   }
 
   function allowedMaterials() {
@@ -174,6 +234,35 @@
     renderLimits(hasInvalid, hasLimitIssue, hasAny, hasTargetAny);
   }
 
+  function materialsNeededText(target, needIp) {
+    const ess = needIp / (target.ess / 100);
+    const cores = needIp / (target.core / 10);
+    return `${formatMaterialAmount(ess)} эссенций или ${formatMaterialAmount(cores)} ядер «${target.name}»`;
+  }
+
+  function renderAdvice(ip, target) {
+    if (!chanceAdviceEl) return;
+    const hasBonus = target.bonus > 0;
+    const capIp = hasBonus
+      ? target.minIp + (target.capChance - target.baseChance) / target.bonus
+      : target.minIp;
+    let text = '';
+    if (ip < target.minIp) {
+      const missing = target.minIp - ip;
+      text = `До минимума (${formatNumber(target.minIp, 0)} ИП) не хватает ${formatNumber(missing, 2)} ИП — это примерно ${materialsNeededText(target, missing)}.`;
+    } else if (hasBonus) {
+      if (ip < capIp - 1e-9) {
+        const missing = capIp - ip;
+        text = `До максимального шанса (${formatNumber(target.capChance, 0)}%) не хватает ${formatNumber(missing, 2)} ИП — это примерно ${materialsNeededText(target, missing)}.`;
+      } else {
+        text = `Шанс на максимуме (${formatNumber(target.capChance, 0)}%): лишний ИП его не увеличивает.`;
+      }
+    } else {
+      text = `Шанс на максимуме (${formatNumber(target.capChance, 0)}%).`;
+    }
+    chanceAdviceEl.textContent = text;
+  }
+
   function renderChance(ip) {
     const target = RARITIES[rarityIndex(state.target)];
     if (ip < target.minIp) {
@@ -181,6 +270,7 @@
       chanceDetailEl.textContent = ip > 0
         ? `Цель «${target.name}»: нужно минимум ${target.minIp} ИП (не хватает ${formatNumber(target.minIp - ip, 0)})`
         : `Цель «${target.name}»: минимум ${target.minIp} ИП`;
+      renderAdvice(ip, target);
       return;
     }
     const rawChance = target.baseChance + target.bonus * Math.max(0, ip - target.minIp);
@@ -199,6 +289,7 @@
       detail = `Время: ${target.time}`;
     }
     chanceDetailEl.textContent = detail;
+    renderAdvice(ip, target);
   }
 
   function renderLimits(hasInvalid, hasLimitIssue, hasAny, hasTargetAny) {
@@ -220,11 +311,64 @@
   function setTarget(rarityId) {
     if (rarityIndex(rarityId) < 0 || state.target === rarityId) return;
     state.target = rarityId;
-    picker.querySelectorAll('.rarity-btn').forEach((btn) => {
-      const active = btn.dataset.rarity === rarityId;
-      btn.classList.toggle('is-active', active);
-      btn.setAttribute('aria-checked', active ? 'true' : 'false');
+    syncRarityPicker();
+    if (invFillNote) invFillNote.hidden = true;
+    saveState();
+    buildRows();
+    recalculate();
+  }
+
+  function readChecklistInventory() {
+    try {
+      const raw = localStorage.getItem(CHECKLIST_KEY);
+      if (!raw) return null;
+      const data = JSON.parse(raw);
+      if (!data || typeof data.inventory !== 'object' || Array.isArray(data.inventory)) return null;
+      return data.inventory;
+    } catch (err) {
+      return null;
+    }
+  }
+
+  function inventoryAmount(inv, rarityId, name) {
+    const code = RARITY_CODES[rarityId];
+    if (!code || !inv) return 0;
+    const key = `atlas|${code}|${name.toLowerCase()}`;
+    const amount = Math.floor(Number(inv[key]) || 0);
+    return Number.isFinite(amount) && amount > 0 ? amount : 0;
+  }
+
+  function fillFromInventory() {
+    const target = RARITIES[rarityIndex(state.target)];
+    const inv = readChecklistInventory();
+    if (!inv) {
+      if (invFillNote) {
+        invFillNote.hidden = false;
+        invFillNote.textContent = 'Инвентарь чек-листа не найден в этом браузере: откройте чек-лист и заполните запас.';
+      }
+      return;
+    }
+    let filled = 0;
+    const parts = [];
+    allowedMaterials().forEach(({ rarity }) => {
+      const ess = inventoryAmount(inv, rarity.id, 'Эссенция эфира');
+      const cores = inventoryAmount(inv, rarity.id, 'Ядро существа');
+      state.amounts[rarity.id] = {
+        ess: ess > 0 ? String(ess) : '',
+        cores: cores > 0 ? String(cores) : ''
+      };
+      if (ess > 0 || cores > 0) {
+        filled += 1;
+        parts.push(`${rarity.name}: ${formatNumber(ess, 0)} эсс., ${formatNumber(cores, 0)} ядер`);
+      }
     });
+    if (invFillNote) {
+      invFillNote.hidden = false;
+      invFillNote.textContent = filled
+        ? `Подставлено из инвентаря чек-листа — ${parts.join('; ')}.`
+        : `В инвентаре чек-листа нет эссенций или ядер для цели «${target.name}».`;
+    }
+    saveState();
     buildRows();
     recalculate();
   }
@@ -256,6 +400,7 @@
     const rarityId = row.dataset.rarity;
     const kind = input.dataset.kind;
     state.amounts[rarityId][kind] = input.value;
+    saveState();
     recalculate();
   });
 
@@ -263,10 +408,16 @@
     RARITIES.forEach((rarity) => {
       state.amounts[rarity.id] = { ess: '', cores: '' };
     });
+    if (invFillNote) invFillNote.hidden = true;
+    saveState();
     buildRows();
     recalculate();
   });
 
+  if (invFillBtn) invFillBtn.addEventListener('click', fillFromInventory);
+
+  applySaved();
+  syncRarityPicker();
   buildRows();
   recalculate();
 })(window);

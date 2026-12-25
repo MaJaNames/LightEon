@@ -146,6 +146,45 @@ kbd {
   letter-spacing: .12em; text-transform: uppercase; color: var(--accent);
   margin-bottom: 8px;
 }
+.link-copy-btn {
+  margin-left: 6px; padding: 2px 8px; border: 1px solid var(--line); border-radius: 999px;
+  background: var(--bg-elev); color: var(--muted); cursor: pointer;
+  font: 11.5px/1.45 ui-sans-serif, system-ui, sans-serif; vertical-align: baseline;
+}
+.link-copy-btn:hover, .link-copy-btn:focus-visible { border-color: var(--accent); color: var(--accent-ink); outline: none; }
+.link-copy-btn.copied { border-color: var(--accent); color: var(--accent-ink); }
+.chapter-toc {
+  position: sticky; top: 52px; z-index: 6;
+  display: flex; align-items: center; gap: 10px;
+  margin: 0 0 22px; padding: 7px 10px;
+  background: color-mix(in srgb, var(--bg) 92%, transparent);
+  backdrop-filter: blur(8px);
+  border: 1px solid var(--line); border-radius: 10px;
+  font: 12px/1.3 ui-sans-serif, system-ui, sans-serif;
+}
+.chapter-toc-label {
+  flex: none; color: var(--muted); font-size: 10px; font-weight: 700;
+  letter-spacing: .08em; text-transform: uppercase;
+}
+.chapter-toc-links {
+  display: flex; gap: 4px; min-width: 0;
+  overflow-x: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch;
+}
+.chapter-toc-links::-webkit-scrollbar { display: none; }
+.chapter-toc-links a {
+  flex: none; padding: 4px 8px; border-radius: 7px; background: var(--bg-elev);
+  color: var(--ink); text-decoration: none; white-space: nowrap; font-size: 12px;
+}
+.chapter-toc-links a:hover, .chapter-toc-links a:focus-visible { background: var(--accent-soft); color: var(--accent-ink); outline: none; }
+.section-link {
+  margin-left: 8px; padding: 2px 6px; border: 0; border-radius: 6px;
+  background: transparent; color: var(--muted); cursor: pointer;
+  font: 600 16px/1 ui-sans-serif, system-ui, sans-serif; vertical-align: middle;
+  opacity: .45; transition: opacity .15s, background .15s, color .15s;
+}
+h2:hover .section-link, .section-link:focus-visible { opacity: 1; }
+.section-link:hover, .section-link:focus-visible { background: var(--accent-soft); color: var(--accent-ink); outline: none; }
+.section-link.copied { opacity: 1; color: var(--accent-ink); }
 h1 {
   font: 700 34px/1.18 Georgia, serif;
   margin: 0 0 8px; letter-spacing: -.01em;
@@ -231,6 +270,17 @@ mark { background: #f5d68f; color: #3a2c10; border-radius: 2px; padding: 0 1px; 
   flex: 1; border: 0; outline: none; background: transparent; color: var(--ink);
   font: 17px ui-sans-serif, system-ui, sans-serif; padding: 8px 0;
 }
+.search-filters {
+  display: flex; align-items: center; gap: 8px; padding: 8px 18px;
+  border-bottom: 1px solid var(--line);
+  font: 12px ui-sans-serif, system-ui, sans-serif; color: var(--muted);
+}
+.search-filters select {
+  flex: 1; min-width: 0; padding: 6px 8px;
+  border: 1px solid var(--line); border-radius: 8px;
+  background: var(--bg-elev); color: var(--ink); font: inherit; outline: none;
+}
+.search-filters select:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
 .results { overflow: auto; padding: 6px; }
 .result {
   display: block; width: 100%; text-align: left;
@@ -264,7 +314,7 @@ mark { background: #f5d68f; color: #3a2c10; border-radius: 2px; padding: 0 1px; 
 
 /* Print */
 @media print {
-  .sidebar, .topbar, .page-crumbs, .pager, .search-panel { display: none !important; }
+  .sidebar, .topbar, .page-crumbs, .pager, .search-panel, .chapter-toc, .link-copy-btn, .section-link { display: none !important; }
   .main { margin: 0; }
   .content { width: 100%; padding: 0; }
   .table-wrap { overflow: visible; box-shadow: none; }

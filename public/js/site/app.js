@@ -11,6 +11,7 @@ const state = {
   resultIndex: -1,
   results: [],
   query: '',
+  searchChapter: '',
 };
 
 function inlineRuns(runs) {
@@ -62,14 +63,26 @@ function renderChapter(ch, opts = {}) {
   state.current = ch;
   const el = $('#content');
   const crumbPart = DATA.parts.find(p => p.id === ch.part);
+  const tocSections = ch.sections.filter(s => s.title && s.id);
+  const tocHtml = tocSections.length > 1
+    ? `<nav class="chapter-toc" aria-label="Содержание главы">
+        <span class="chapter-toc-label">В главе</span>
+        <div class="chapter-toc-links">${tocSections.map(s => `<a href="${sectionUrl(ch, s.id)}">${esc(s.title)}</a>`).join('')}</div>
+      </nav>`
+    : '';
   let html = `<div class="doc-head">
     <div class="doc-kicker">${esc(crumbPart ? crumbPart.title : '')}</div>
     <h1>${esc(ch.num ? ch.num + '. ' : '')}${esc(ch.title)}</h1>
-    <div class="doc-meta">Страницы PDF: ${ch.page}${ch.pageEnd && ch.pageEnd !== ch.page ? '–' + ch.pageEnd : ''} · Редакция от 22 декабря 2026</div>
-  </div>`;
+    <div class="doc-meta">Страницы PDF: ${ch.page}${ch.pageEnd && ch.pageEnd !== ch.page ? '–' + ch.pageEnd : ''} · Редакция от 22 декабря 2026 <button class="link-copy-btn" type="button" data-copy-chapter="${esc(ch.id)}" title="Скопировать ссылку на эту главу">🔗 Ссылка на главу</button></div>
+  </div>${tocHtml}`;
 
   for (const section of ch.sections) {
-    if (section.title) html += `<h2 id="${section.id}">${esc(section.title)}</h2>`;
+    if (section.title) {
+      const anchorBtn = section.id
+        ? `<button class="section-link" type="button" data-copy-chapter="${esc(ch.id)}" data-copy-anchor="${esc(section.id)}" title="Скопировать ссылку на раздел" aria-label="Скопировать ссылку на раздел «${esc(section.title)}»">#</button>`
+        : '';
+      html += `<h2 id="${section.id}">${esc(section.title)}${anchorBtn}</h2>`;
+    }
     for (const b of section.blocks) html += renderBlock(b);
   }
   el.innerHTML = html;
@@ -199,12 +212,55 @@ function openMenu() {
   document.body.append(scrim);
 }
 
+function filteredSearch(query) {
+  const list = search(query);
+  if (!state.searchChapter) return list;
+  return list.filter(e => e.ch.id === state.searchChapter);
+}
+
+function copyText(text) {
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    return navigator.clipboard.writeText(text).catch(() => fallbackCopy(text));
+  }
+  fallbackCopy(text);
+  return Promise.resolve();
+}
+
+function fallbackCopy(text) {
+  const area = document.createElement('textarea');
+  area.value = text;
+  area.style.position = 'fixed';
+  area.style.opacity = '0';
+  document.body.appendChild(area);
+  area.select();
+  try { document.execCommand('copy'); } catch (err) { /* ignore */ }
+  area.remove();
+}
+
+function flashCopied(btn, label) {
+  const original = btn.dataset.copyLabel || btn.textContent;
+  btn.dataset.copyLabel = original;
+  btn.textContent = label || 'Скопировано';
+  btn.classList.add('copied');
+  clearTimeout(btn._copyTimer);
+  btn._copyTimer = setTimeout(() => {
+    btn.textContent = original;
+    btn.classList.remove('copied');
+  }, 1600);
+}
+
+function showSearchPrompt() {
+  $('#results').innerHTML = `<div class="result-empty">Введите слово, название предмета, эффекта или команду.</div>`;
+}
+
 function renderResults(list) {
   const box = $('#results');
   state.results = list;
   state.resultIndex = list.length ? 0 : -1;
   if (!list.length) {
-    box.innerHTML = `<div class="result-empty">Ничего не найдено. Попробуйте другое слово или команду.</div>`;
+    box.innerHTML = state.searchChapter
+      ? `<div class="result-empty">В выбранной главе ничего не найдено. Выберите «Все главы» или измените запрос.</div>`
+      : `<div class="result-empty">Ничего не найдено. Попробуйте другое слово или команду.</div>`;
     return;
   }
   box.innerHTML = list.map((e, i) => `
@@ -234,11 +290,13 @@ function openResult(i) {
 function openSearch() {
   $('#searchPanel').hidden = false;
   const inp = $('#search2');
+  const chapterSelect = $('#searchChapter');
+  if (chapterSelect) chapterSelect.value = state.searchChapter;
   inp.value = state.query;
   inp.focus();
   inp.select();
-  if (state.query) renderResults(search(state.query));
-  else $('#results').innerHTML = `<div class="result-empty">Введите слово, название предмета, эффекта или команду.</div>`;
+  if (state.query) renderResults(filteredSearch(state.query));
+  else showSearchPrompt();
 }
 
 function closeSearch() {
@@ -296,9 +354,33 @@ function init() {
   const openFromInput = () => { state.query = $('#search').value; openSearch(); };
   $('#search').addEventListener('focus', openFromInput);
 
+  const chapterSelect = $('#searchChapter');
+  if (chapterSelect) {
+    chapterSelect.innerHTML = '<option value="">Все главы</option>' + DATA.chapters.map(ch => {
+      const label = `${ch.num ? ch.num + '. ' : ''}${ch.title}`;
+      return `<option value="${esc(ch.id)}">${esc(label)}</option>`;
+    }).join('');
+    chapterSelect.addEventListener('change', e => {
+      state.searchChapter = e.target.value;
+      if (state.query.trim()) renderResults(filteredSearch(state.query));
+      else showSearchPrompt();
+    });
+  }
+
+  $('#content').addEventListener('click', e => {
+    const btn = e.target.closest('[data-copy-anchor], [data-copy-chapter]');
+    if (!btn) return;
+    e.preventDefault();
+    const ch = findChapter(btn.dataset.copyChapter || (state.current && state.current.id));
+    const anchor = btn.dataset.copyAnchor || '';
+    const hash = ch ? sectionUrl(ch, anchor) : '#' + (btn.dataset.copyChapter || '');
+    const url = `${location.href.split('#')[0]}${hash}`;
+    copyText(url).then(() => flashCopied(btn, btn.classList.contains('section-link') ? '✓' : 'Скопировано'));
+  });
+
   $('#search2').addEventListener('input', e => {
     state.query = e.target.value;
-    renderResults(search(state.query));
+    renderResults(filteredSearch(state.query));
   });
   $('#search2').addEventListener('keydown', e => {
     if (e.key === 'ArrowDown') { e.preventDefault(); moveSelection(1); }

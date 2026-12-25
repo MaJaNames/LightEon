@@ -68,6 +68,10 @@ button, input { font: inherit; }
 .btn:hover { border-color: var(--accent); color: var(--accent-ink); }
 .btn.small { padding: 5px 10px; font-size: 12px; line-height: 1.25; }
 .reset-btn { flex: none; }
+.calc-buttons { display: flex; flex-wrap: wrap; gap: 6px; flex: none; }
+.calc-buttons .btn { padding: 7px 11px; font-size: 12.5px; }
+.inv-fill-note { margin: 10px 0 0; padding: 8px 10px; border: 1px solid var(--line); border-radius: 9px; background: var(--bg-elev); }
+.inv-fill-note[hidden] { display: none; }
 
 .mat-list { display: grid; gap: 10px; margin-top: 14px; }
 
@@ -135,6 +139,12 @@ button, input { font: inherit; }
 [data-theme="dark"] .chance-box strong { color: #8fc28a; }
 .total-exact, .chance-detail { color: var(--muted); font-size: 12px; line-height: 1.45; }
 
+.advice {
+  padding: 9px 11px; border: 1px solid var(--line); border-radius: 9px;
+  background: var(--bg-elev); color: var(--ink);
+  font-size: 12.5px; line-height: 1.45;
+}
+.advice:empty { display: none; }
 .limits { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 12px; color: var(--muted); }
 .limits .limit-item b { color: var(--ink); font-weight: 600; font-variant-numeric: tabular-nums; }
 .limits .limit-warn { color: #b45309; font-weight: 600; }

@@ -11,10 +11,10 @@
 <link rel="apple-touch-icon" href="icons/icon-180.png">
 <link rel="stylesheet" href="css/theme.css?v=20">
 <link rel="stylesheet" href="css/header.css?v=1">
-<link rel="stylesheet" href="css/incubation.css?v=2">
+<link rel="stylesheet" href="css/incubation.css?v=3">
 <script src="js/core/theme.js?v=20"></script>
 <script src="js/core/header.js?v=2"></script>
-<script src="js/core/pwa.js?v=1"></script>
+<script src="js/core/pwa.js?v=2"></script>
 </head>
 <body>
 <eon-header active="incubation" theme-id="themeBtn" brand></eon-header>
@@ -38,8 +38,12 @@
         </div>
         <p class="hint" id="allowedHint"></p>
       </div>
-      <button class="btn small reset-btn" id="resetBtn" type="button">Сбросить</button>
+      <div class="calc-buttons">
+        <button class="btn small" id="invFillBtn" type="button" title="Подставить эссенции и ядра из инвентаря чек-листа в этом браузере">Из инвентаря</button>
+        <button class="btn small reset-btn" id="resetBtn" type="button">Сбросить</button>
+      </div>
     </div>
+    <p class="hint inv-fill-note" id="invFillNote" hidden></p>
 
     <div class="mat-list" id="materialRows"></div>
 
@@ -56,6 +60,7 @@
           <span class="chance-detail" id="chanceDetail"></span>
         </div>
       </div>
+      <div class="advice" id="chanceAdvice"></div>
       <div class="limits" id="limitsInfo"></div>
     </div>
   </section>
@@ -85,7 +90,7 @@
   </section>
 </main>
 
-<script src="js/incubation.js?v=4"></script>
+<script src="js/incubation.js?v=5"></script>
 <script>
   if (window.EonTheme) {
     var themeBtn = document.getElementById('themeBtn');

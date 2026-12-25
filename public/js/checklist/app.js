@@ -14,7 +14,7 @@ const {
   craftCalcHTML, craftMetaText,
   state, invAmount, setInvAmount, buildInventory, syncRecipeFromInventory,
   syncAllFromInventory, blankState, normalizeRecipe, loadState, saveState,
-  toggleFilterList, recipeTitleKey, findRecipeMatch, todayDeleted,
+  toggleFilterList, normalizeSettings, recipeTitleKey, findRecipeMatch, todayDeleted,
   stats, mergeParsed, normalizeIncoming, mergeImported, parseRecipes, recipeToText,
   catalogState, loadCatalog, catalogToIncoming
 } = CK;
@@ -51,6 +51,13 @@ let optionsStatus = { kind: '', text: '' };
 let mapComposing = false;
 let mapZoom = 1;
 let mapPinch = null;
+let mapLongPress = null;
+let suppressMapClickUntil = 0;
+let mapCancelGuardUntil = 0;
+let mapLastTouchAt = 0;
+const MAP_LONG_PRESS_MS = 550;
+const MAP_LONG_PRESS_MOVE = 12;
+const VIEW_KEYS = ['recipes', 'catalog', 'summary', 'inventory', 'map', 'options'];
 const MAP_ZOOM_MIN = 1;
 const MAP_ZOOM_MAX = 3.2;
 const MAP_ZOOM_STEP = 1.5;
@@ -345,6 +352,7 @@ function renderList() {
   const deletedCountEl = $('#deletedCount');
   if (deletedCountEl) deletedCountEl.textContent = todayDeleted().length;
   listEl.classList.toggle('selecting', selectMode);
+  listEl.classList.toggle('compact', !!(state.settings && state.settings.compactList));
   const existingIds = new Set(state.recipes.map((recipe) => recipe.id));
   selectedIds.forEach((id) => {
     if (!existingIds.has(id)) selectedIds.delete(id);
@@ -499,6 +507,17 @@ function openWhereToGet(key) {
   </div>`);
 }
 
+function recipeConsumePlan(recipe) {
+  if (!recipe) return [];
+  const rows = [];
+  if (recipe.ether > 0) rows.push({ key: etherKey(), need: effectiveNeed(recipe, recipe.ether) });
+  recipe.items.forEach((item) => rows.push({ key: itemKey(item), need: effectiveNeed(recipe, item.need) }));
+  return rows.map((row) => {
+    const have = invAmount(row.key);
+    return { key: row.key, need: row.need, have, take: Math.min(have, row.need) };
+  }).filter((row) => row.take > 0);
+}
+
 function renderDetail() {
   const recipe = selectedRecipe();
   if (!recipe) {
@@ -511,6 +530,7 @@ function renderDetail() {
   detail.dataset.recipeId = recipe.id;
   const s = stats(recipe);
   const meta = craftMetaText(recipe, s);
+  const consumePlan = recipeConsumePlan(recipe);
 
   const etherNeed = effectiveNeed(recipe, recipe.ether);
   const etherRow = recipe.ether > 0
@@ -560,6 +580,7 @@ function renderDetail() {
     </div>
     <div class="actions">
       <button class="btn primary" type="button" data-act="all"${s.ready ? ' disabled' : ''}>Собрать всё</button>
+      <button class="btn ghost" type="button" data-act="consume"${consumePlan.length ? '' : ' disabled'} title="Уменьшить запас инвентаря на расход по рецепту (с учётом количества и бонуса создания)">Списать состав</button>
       <button class="btn ghost" type="button" data-act="reset">Сбросить</button>
       <button class="btn ghost" type="button" data-act="copy">Копировать</button>
       <button class="btn ghost" type="button" data-act="craftpreview" title="Сколько изделий можно создать из текущего запаса инвентаря">Сколько можно сделать</button>
@@ -612,6 +633,8 @@ function refreshProgress(recipe) {
   if (big) big.classList.toggle('ready', s.ready);
   const allBtn = detail.querySelector('[data-act="all"]');
   if (allBtn) allBtn.disabled = s.ready;
+  const consumeBtn = detail.querySelector('[data-act="consume"]');
+  if (consumeBtn) consumeBtn.disabled = !recipeConsumePlan(recipe).length;
 
   $$('.row', detail).forEach((row) => {
     const kind = row.dataset.kind;
@@ -2935,6 +2958,28 @@ function mapRouteCancelToHex(hexId) {
   return true;
 }
 
+// Отмена шага по ПКМ или долгому нажатию на гекс.
+function mapRouteLongPressCancel(hexId) {
+  if (!hexId) return false;
+  const route = mapRouteList();
+  if (!route.length) return false;
+  const inRoute = route.some((entry) => entry === hexId);
+  if (!state.mapRouteMode && !inRoute) return false;
+  const changed = mapRouteCancelToHex(hexId);
+  if (!changed && state.mapRouteMode) toast('Этой локации нет в маршруте');
+  return changed;
+}
+
+// Защита от двойного срабатывания: на Android долгое нажатие может прийти
+// и таймером, и событием contextmenu.
+function mapCancelFromHex(hexId, startedAt) {
+  const now = Date.now();
+  if (now < mapCancelGuardUntil) return false;
+  mapCancelGuardUntil = now + 700;
+  if (startedAt && now - mapLastTouchAt < 2000) suppressMapClickUntil = now + 900;
+  return mapRouteLongPressCancel(hexId);
+}
+
 function mapRouteSlotsList() {
   return Array.isArray(state.mapRouteSlots) ? state.mapRouteSlots : [];
 }
@@ -4107,8 +4152,8 @@ function renderMap(options) {
             </label>
             ${routeSettingsHTML}
             <span class="map-route-tip">${state.mapRouteMode
-              ? `Клик по гексу продолжает маршрут; повторный клик по текущей локации — перерыв на 1 час (−${fmt(CK.MAP_FATIGUE_HOUR || 10)} (+)). ПКМ по гексу — отменить ход к нему или убрать привал. Отдых доступен с начала пути (в запасе только 1), после использования — КД ${fmt(CK.MAP_REST_HOURS || 6)} ч; сбрасывает (+). Список ресурсов локации — кнопкой «☰ Локации».`
-              : 'Отдельный режим: включите галочку и кликайте по гексам, чтобы проложить путь. Стоимость перехода зависит от накопления (+); повторный клик по текущей локации ставит перерыв, ПКМ по гексу отменяет ход к нему или привал. Отдых: в запасе максимум 1, после использования КД 6 ч.'}</span>
+              ? `Клик по гексу продолжает маршрут; повторный клик по текущей локации — перерыв на 1 час (−${fmt(CK.MAP_FATIGUE_HOUR || 10)} (+)). ПКМ или долгое нажатие по гексу — отменить ход к нему или убрать привал. Отдых доступен с начала пути (в запасе только 1), после использования — КД ${fmt(CK.MAP_REST_HOURS || 6)} ч; сбрасывает (+). Список ресурсов локации — кнопкой «☰ Локации».`
+              : 'Отдельный режим: включите галочку и кликайте по гексам, чтобы проложить путь. Стоимость перехода зависит от накопления (+); повторный клик по текущей локации ставит перерыв, ПКМ или долгое нажатие по гексу отменяет ход к нему или привал. Отдых: в запасе максимум 1, после использования КД 6 ч.'}</span>
           </div>
           <div class="map-bulk">
             <button class="btn ghost small" type="button" data-act="mapmarkview"${canMarkView ? '' : ' disabled'} title="Отметить на карте ресурсы рецептов, отмеченных «★ В сводке». Ресурсы, доступные везде, не отмечаются.">Отметить всё в выборке</button>
@@ -4437,11 +4482,36 @@ function renderOptions() {
       }).join('')
     : '<div class="options-empty">Очередь пуста. Откройте рецепт и нажмите «В редактор» или добавьте все изменённые рецепты.</div>';
 
+  const settings = normalizeSettings(state.settings);
   detail.innerHTML = `<div class="detail-head options-head">
       <div class="kicker"><span>Чек-лист</span></div>
       <div class="title-row"><h1>Опции</h1></div>
-      <p class="meta">Проверка владельца по GitHub-токену и очередь изменений для редактора каталога.</p>
+      <p class="meta">Настройки чек-листа, горячие клавиши, проверка владельца по GitHub-токену и очередь изменений для редактора каталога.</p>
     </div>
+    <section class="options-card">
+      <h2>Настройки чек-листа</h2>
+      <p class="hint">Сохраняются в этом браузере вместе с рецептами и инвентарём.</p>
+      <div class="options-settings">
+        <label class="options-setting">
+          <input type="checkbox" data-setting="confirmDelete"${settings.confirmDelete ? ' checked' : ''}>
+          <span class="options-setting-text">
+            <b>Спрашивать перед удалением рецепта</b>
+            <span>Подтверждение при удалении одного рецепта. Массовое удаление и так спрашивает подтверждение.</span>
+          </span>
+        </label>
+        <label class="options-setting">
+          <input type="checkbox" data-setting="compactList"${settings.compactList ? ' checked' : ''}>
+          <span class="options-setting-text">
+            <b>Компактный список рецептов</b>
+            <span>Уменьшает отступы и скрывает полосу прогресса — на экран помещается больше рецептов.</span>
+          </span>
+        </label>
+      </div>
+      <div class="options-actions">
+        <button class="btn ghost" type="button" data-act="hotkeys-help">Горячие клавиши</button>
+        <button class="btn ghost" type="button" data-act="settings-reset-filters">Сбросить поиск и фильтры</button>
+      </div>
+    </section>
     <section class="options-card">
       <h2>Доступ владельца <span class="count">GitHub</span></h2>
       <p class="hint">Токен проверяется только через <code>api.github.com</code>: владелец <code>${esc(GH_OWNER)}</code> и право push в <code>${esc(GH_REPO)}</code>. Токен не отправляется никуда, кроме GitHub, и не попадает в репозиторий.</p>
@@ -4466,6 +4536,85 @@ function renderOptions() {
       </div>
       <div class="queue-list">${queueHTML}</div>
     </section>`;
+}
+
+function openHotkeysHelp() {
+  const mac = /Mac|iPhone|iPad|iPod/i.test(navigator.platform || navigator.userAgent || '');
+  const mod = mac ? '⌘' : 'Ctrl';
+  const rows = [
+    ['Alt + 1…6', 'Переключить раздел: рецепты, каталог, сводка, инвентарь, карта, опции'],
+    ['J / K', 'Следующий / предыдущий рецепт в списке (в русской раскладке — О / Л)'],
+    ['N', 'Добавить рецепты (в русской раскладке — Т)'],
+    ['/', 'Перейти к поиску текущего раздела'],
+    [`${mod} + Z`, 'Отменить последнее действие'],
+    [`${mod} + Shift + Z или ${mod} + Y`, 'Повторить отменённое действие'],
+    [`${mod} + Shift + E`, 'Экспортировать чек-лист в JSON'],
+    ['?', 'Открыть эту справку'],
+    ['Esc', 'Закрыть окно или меню, выйти из поиска'],
+    ['Shift + − / +', 'Изменить запас ресурса на 10'],
+    ['ПКМ или долгое нажатие на гексе', 'На карте: отменить ход к локации или убрать привал']
+  ];
+  const rowsHTML = rows.map(([keys, label]) => `<div class="hotkey-row">
+      <span class="hotkey-keys">${keys.split(' + ').map((part) => `<kbd>${esc(part)}</kbd>`).join(' + ')}</span>
+      <span class="hotkey-label">${esc(label)}</span>
+    </div>`).join('');
+  openModal(`<div class="modal-card hotkeys-modal">
+    <div class="modal-head">
+      <h2>Горячие клавиши</h2>
+      <button class="icon-btn" type="button" data-close aria-label="Закрыть">✕</button>
+    </div>
+    <div class="modal-body">
+      <p class="hint">Клавиши работают в чек-листе, когда фокус не в поле ввода и не открыто другое окно.</p>
+      <div class="hotkeys-list">${rowsHTML}</div>
+    </div>
+    <div class="modal-foot">
+      <span class="spacer"></span>
+      <button class="btn ghost" type="button" data-close>Закрыть</button>
+    </div>
+  </div>`);
+}
+
+function resetAllViewFilters() {
+  state.filter = 'all';
+  state.query = '';
+  if (searchInput) searchInput.value = '';
+  state.summaryScope = 'all';
+  state.summaryHideDone = false;
+  state.sumQuery = '';
+  state.invQuery = '';
+  state.invHideEnough = false;
+  state.invActivity = '';
+  state.invRarity = [];
+  state.invLocation = [];
+  state.catalogQuery = '';
+  state.catalogRarity = [];
+  state.catalogTags = [];
+  catalogLimit = CATALOG_PAGE;
+  state.mapQuery = '';
+  invLocOpen = false;
+  catalogTagsOpen = false;
+  saveState();
+  renderAll();
+  toast('Поиск и фильтры сброшены');
+}
+
+function selectRelativeRecipe(delta) {
+  if (state.view !== 'recipes') return;
+  const list = visibleRecipes();
+  if (!list.length) return;
+  let index = list.findIndex((recipe) => recipe.id === state.selectedId);
+  if (index < 0) index = delta > 0 ? -1 : list.length;
+  const nextIdx = Math.max(0, Math.min(list.length - 1, index + delta));
+  const next = list[nextIdx];
+  if (!next || next.id === state.selectedId) return;
+  state.selectedId = next.id;
+  saveState();
+  renderList();
+  renderDetail();
+  syncHash();
+  closeSidebar();
+  const row = Array.from(listEl.querySelectorAll('.ri[data-id]')).find((el) => el.dataset.id === next.id);
+  if (row && row.scrollIntoView) row.scrollIntoView({ block: 'nearest' });
 }
 
 function renderAll() {
@@ -4630,6 +4779,8 @@ function deleteRecipes(recipes) {
 
 function deleteRecipe(recipe) {
   if (!recipe) return;
+  if (state.settings && state.settings.confirmDelete &&
+      !window.confirm(`Удалить рецепт «${recipe.title}»? Вернуть его можно до конца дня.`)) return;
   const result = deleteRecipes([recipe]);
   if (!result.removed) return;
   showUndoToast('Рецепт удалён — можно вернуть до конца дня', result.undo);
@@ -6093,6 +6244,10 @@ detail.addEventListener('click', (event) => {
 
   const mapLocEl = event.target.closest('[data-map-loc]');
   if (mapLocEl) {
+    if (Date.now() < suppressMapClickUntil) {
+      event.preventDefault();
+      return;
+    }
     if (state.mapRouteMode) mapRouteAddHex(mapLocEl.dataset.mapLoc);
     else openMapLocation(mapLocEl.dataset.mapLoc);
     return;
@@ -6237,6 +6392,14 @@ detail.addEventListener('click', (event) => {
   }
   if (action === 'options-token-check') {
     verifyOptionsToken();
+    return;
+  }
+  if (action === 'hotkeys-help') {
+    openHotkeysHelp();
+    return;
+  }
+  if (action === 'settings-reset-filters') {
+    resetAllViewFilters();
     return;
   }
   if (action === 'queue-open') {
@@ -6593,6 +6756,20 @@ detail.addEventListener('click', (event) => {
       showUndoToast('Все ресурсы отмечены', undo);
       break;
     }
+    case 'consume': {
+      const plan = recipeConsumePlan(recipe);
+      if (!plan.length) {
+        toast('В инвентаре нет ресурсов для списания');
+        break;
+      }
+      const undo = captureUndo(['recipes', 'inventory', 'chestText']);
+      plan.forEach((row) => setInvAmount(row.key, Math.max(0, invAmount(row.key) - row.take)));
+      if (CK.syncChestTextWithInventory) CK.syncChestTextWithInventory();
+      syncAllFromInventory();
+      afterInventoryChange();
+      showUndoToast('Состав списан из инвентаря', undo);
+      break;
+    }
     case 'reset': {
       if (!window.confirm('Обнулить количество этих ресурсов в инвентаре? Это затронет другие рецепты, где они используются.')) break;
       const undo = captureUndo(['recipes', 'inventory']);
@@ -6723,6 +6900,18 @@ detail.addEventListener('input', (event) => {
 });
 
 detail.addEventListener('change', (event) => {
+  if (event.target.matches && event.target.matches('[data-setting]')) {
+    const key = event.target.dataset.setting;
+    if (key === 'confirmDelete' || key === 'compactList') {
+      state.settings = normalizeSettings(Object.assign({}, state.settings, { [key]: event.target.checked }));
+      saveState();
+      if (key === 'compactList') renderList();
+      toast(key === 'confirmDelete'
+        ? (state.settings.confirmDelete ? 'Подтверждение удаления включено' : 'Подтверждение удаления выключено')
+        : (state.settings.compactList ? 'Компактный список включён' : 'Компактный список выключен'));
+    }
+    return;
+  }
   if (event.target.id === 'optionsRemember') {
     optionsRemember = event.target.checked;
     if (optionsRemember) {
@@ -6914,9 +7103,63 @@ detail.addEventListener('contextmenu', (event) => {
   if (!state.mapRouteMode && !inRoute) return;
   event.preventDefault();
   if (!route.length) return;
-  const changed = mapRouteCancelToHex(hexId);
-  if (!changed && state.mapRouteMode && !inRoute) toast('Этой локации нет в маршруте');
+  mapCancelFromHex(hexId, true);
 });
+
+// Долгое нажатие на гекс (мобильные): то же, что ПКМ — отменить шаг или привал.
+detail.addEventListener('touchstart', (event) => {
+  mapLastTouchAt = Date.now();
+  if (!event.touches || event.touches.length !== 1) {
+    if (mapLongPress) {
+      clearTimeout(mapLongPress.timer);
+      mapLongPress = null;
+    }
+    return;
+  }
+  const locEl = event.target.closest ? event.target.closest('[data-map-loc]') : null;
+  if (!locEl) return;
+  const hexId = locEl.dataset.mapLoc || '';
+  const route = mapRouteList();
+  const inRoute = route.some((entry) => entry === hexId);
+  if (!route.length || (!state.mapRouteMode && !inRoute)) return;
+  const touch = event.touches[0];
+  if (mapLongPress) clearTimeout(mapLongPress.timer);
+  const press = { x: touch.clientX, y: touch.clientY, hexId, fired: false, timer: 0 };
+  press.timer = setTimeout(() => {
+    if (mapLongPress !== press) return;
+    press.fired = true;
+    if (mapCancelFromHex(hexId, true)) {
+      if (navigator.vibrate) {
+        try { navigator.vibrate(15); } catch (err) { /* ignore */ }
+      }
+    }
+  }, MAP_LONG_PRESS_MS);
+  mapLongPress = press;
+}, { passive: true });
+
+detail.addEventListener('touchmove', (event) => {
+  if (!mapLongPress) return;
+  const touch = event.touches && event.touches[0];
+  if (!touch || Math.hypot(touch.clientX - mapLongPress.x, touch.clientY - mapLongPress.y) > MAP_LONG_PRESS_MOVE) {
+    clearTimeout(mapLongPress.timer);
+    mapLongPress = null;
+  }
+}, { passive: true });
+
+const endMapLongPress = () => {
+  if (!mapLongPress) return;
+  clearTimeout(mapLongPress.timer);
+  const fired = mapLongPress.fired;
+  mapLongPress = null;
+  if (fired) suppressMapClickUntil = Math.max(suppressMapClickUntil, Date.now() + 500);
+};
+detail.addEventListener('touchend', endMapLongPress, { passive: true });
+detail.addEventListener('touchcancel', () => {
+  if (mapLongPress) {
+    clearTimeout(mapLongPress.timer);
+    mapLongPress = null;
+  }
+}, { passive: true });
 
 detail.addEventListener('keydown', (event) => {
   if (event.key !== 'Enter' && event.key !== ' ') return;
@@ -7037,6 +7280,47 @@ document.addEventListener('keydown', (event) => {
     if (!event.shiftKey && (code === 'KeyY' || key === 'y' || key === 'н')) {
       event.preventDefault();
       redoLast();
+      return;
+    }
+  }
+  const editable = isEditableElement(document.activeElement);
+  if (!modal.open && !event.isComposing && !editable) {
+    if (event.altKey && !event.ctrlKey && !event.metaKey) {
+      const digit = /^(?:Digit|Numpad)([1-6])$/.exec(event.code || '');
+      if (digit) {
+        event.preventDefault();
+        setView(VIEW_KEYS[Number(digit[1]) - 1]);
+        return;
+      }
+    }
+    const rawKey = String(event.key || '');
+    const keyLower = rawKey.toLowerCase();
+    const code = event.code || '';
+    if (!event.ctrlKey && !event.metaKey && !event.altKey) {
+      if (rawKey === '?' || (code === 'Slash' && event.shiftKey)) {
+        event.preventDefault();
+        openHotkeysHelp();
+        return;
+      }
+      if (code === 'KeyJ' || keyLower === 'j' || keyLower === 'о') {
+        event.preventDefault();
+        selectRelativeRecipe(1);
+        return;
+      }
+      if (code === 'KeyK' || keyLower === 'k' || keyLower === 'л') {
+        event.preventDefault();
+        selectRelativeRecipe(-1);
+        return;
+      }
+      if (code === 'KeyN' || keyLower === 'n' || keyLower === 'т') {
+        event.preventDefault();
+        openAdd();
+        return;
+      }
+    }
+    if (mod && event.shiftKey && (code === 'KeyE' || keyLower === 'e' || keyLower === 'у')) {
+      event.preventDefault();
+      exportData();
       return;
     }
   }

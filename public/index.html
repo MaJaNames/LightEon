@@ -10,11 +10,11 @@
 <link rel="icon" type="image/svg+xml" href="icons/icon.svg">
 <link rel="apple-touch-icon" href="icons/icon-180.png">
 <link rel="stylesheet" href="css/theme.css">
-<link rel="stylesheet" href="css/site.css?v=2">
+<link rel="stylesheet" href="css/site.css?v=3">
 <link rel="stylesheet" href="css/header.css?v=1">
 <script src="js/core/theme.js"></script>
 <script src="js/core/header.js?v=2"></script>
-<script src="js/core/pwa.js?v=1"></script>
+<script src="js/core/pwa.js?v=2"></script>
 </head>
 <body>
 <div class="app">
@@ -57,6 +57,10 @@
       <input id="search2" type="search" placeholder="Искать: команда, редкость, эффект…" autocomplete="off">
       <button id="searchClose" class="icon-btn" type="button" aria-label="Закрыть">✕</button>
     </div>
+    <div class="search-filters">
+      <label for="searchChapter">Искать в главе:</label>
+      <select id="searchChapter"><option value="">Все главы</option></select>
+    </div>
     <div id="results" class="results"></div>
     <div class="search-hint"><kbd>↑</kbd><kbd>↓</kbd> — выбор · <kbd>Enter</kbd> — открыть · <kbd>Esc</kbd> — закрыть</div>
   </div>
@@ -65,6 +69,6 @@
 <script src="js/core/util.js"></script>
 <script src="data/site-data.js?v=1"></script>
 <script src="js/site/search.js"></script>
-<script src="js/site/app.js?v=3"></script>
+<script src="js/site/app.js?v=4"></script>
 </body>
 </html>
