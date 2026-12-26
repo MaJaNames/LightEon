@@ -10,11 +10,11 @@
 <link rel="icon" type="image/svg+xml" href="icons/icon.svg">
 <link rel="apple-touch-icon" href="icons/icon-180.png">
 <link rel="stylesheet" href="css/theme.css?v=22">
-<link rel="stylesheet" href="css/checklist.css?v=44">
+<link rel="stylesheet" href="css/checklist.css?v=46">
 <link rel="stylesheet" href="css/header.css?v=1">
 <script src="js/core/theme.js?v=22"></script>
-<script src="js/core/header.js?v=2"></script>
-<script src="js/core/pwa.js?v=2"></script>
+<script src="js/core/header.js?v=4"></script>
+<script src="js/core/pwa.js?v=3"></script>
 </head>
 <body>
 <div class="app">
@@ -70,9 +70,17 @@
         <button class="ghost-btn" id="importBtn" type="button">Импорт</button>
         <button class="ghost-btn" id="exportBtn" type="button">Экспорт</button>
       </div>
-      <button class="ghost-btn share-btn" id="shareBtn" type="button">Поделиться ссылкой</button>
-      <label class="sum-check"><input type="checkbox" id="importOverwrite"> Перезаписать список при импорте</label>
-      <button class="ghost-btn deleted-btn" id="deletedBtn" type="button">Удалённые за сегодня <span id="deletedCount">0</span></button>
+      <div class="backup-row">
+        <span class="backup-info" id="backupInfo">Резервная копия не создавалась</span>
+        <button class="ghost-btn backup-btn" id="backupBtn" type="button" title="Скачать резервную копию в JSON">Скачать копию</button>
+      </div>
+      <button class="ghost-btn more-btn" id="moreBtn" type="button" aria-expanded="false" aria-controls="sidebarMore">⋯ Ещё</button>
+      <div class="sidebar-more" id="sidebarMore" hidden>
+        <button class="ghost-btn share-btn" id="shareBtn" type="button">Поделиться ссылкой</button>
+        <label class="sum-check"><input type="checkbox" id="importOverwrite"> Перезаписать список при импорте</label>
+        <button class="ghost-btn deleted-btn" id="deletedBtn" type="button">Удалённые за сегодня <span id="deletedCount">0</span></button>
+        <button class="ghost-btn install-btn" id="installBtn" type="button" hidden>Установить приложение</button>
+      </div>
       <div class="storage-note">Сохраняется в этом браузере</div>
     </div>
   </aside>
@@ -88,12 +96,19 @@
         <button class="view-tab" type="button" role="tab" data-view="summary" aria-selected="false">Сводка ресурсов</button>
         <button class="view-tab" type="button" role="tab" data-view="inventory" aria-selected="false">Инвентарь</button>
         <button class="view-tab" type="button" role="tab" data-view="map" aria-selected="false">Карта</button>
-        <button class="view-tab view-tab-gear" type="button" role="tab" data-view="options" aria-selected="false" aria-label="Опции" title="Опции">⚙️</button>
+      </div>
+      <div class="view-tools">
+        <button class="view-tool-btn" id="quickSearchBtn" type="button" title="Быстрый поиск (Ctrl+K)" aria-label="Быстрый поиск">
+          <span aria-hidden="true">🔍</span><span class="view-tool-label">Поиск</span>
+        </button>
+        <button class="view-tool-btn view-tool-gear" id="settingsBtn" type="button" title="Опции" aria-label="Опции" aria-pressed="false">⚙️</button>
       </div>
     </div>
     <section class="detail" id="detail" tabindex="-1"></section>
   </main>
 </div>
+
+<button class="fab-add" id="fabAdd" type="button" aria-label="Добавить рецепты">＋ <span>Добавить рецепты</span></button>
 
 <dialog class="modal" id="modal"></dialog>
 <input type="file" id="importFile" accept=".json,application/json" hidden>
@@ -106,9 +121,9 @@
 <script src="js/checklist/atlas.js?v=27"></script>
 <script src="js/checklist/map.js?v=26"></script>
 <script src="js/checklist/parser.js?v=22"></script>
-<script src="js/checklist/store.js?v=30"></script>
+<script src="js/checklist/store.js?v=31"></script>
 <script src="js/checklist/chest.js?v=1"></script>
 <script src="js/checklist/catalog.js?v=22"></script>
-<script src="js/checklist/app.js?v=54"></script>
+<script src="js/checklist/app.js?v=56"></script>
 </body>
 </html>

@@ -1,6 +1,41 @@
 /* Регистрация service worker: офлайн-режим, кеширование оболочки и уведомление об обновлении. */
 (function (global) {
   'use strict';
+
+  let deferredInstallPrompt = null;
+
+  function canInstall() {
+    return !!deferredInstallPrompt;
+  }
+
+  async function promptInstall() {
+    const prompt = deferredInstallPrompt;
+    if (!prompt) return false;
+    deferredInstallPrompt = null;
+    try {
+      prompt.prompt();
+      const choice = await prompt.userChoice;
+      return !!(choice && choice.outcome === 'accepted');
+    } catch (err) {
+      return false;
+    } finally {
+      document.dispatchEvent(new CustomEvent('eon-install-unavailable'));
+    }
+  }
+
+  global.EonPwa = { canInstall, promptInstall };
+
+  global.addEventListener('beforeinstallprompt', (event) => {
+    event.preventDefault();
+    deferredInstallPrompt = event;
+    document.dispatchEvent(new CustomEvent('eon-install-available'));
+  });
+
+  global.addEventListener('appinstalled', () => {
+    deferredInstallPrompt = null;
+    document.dispatchEvent(new CustomEvent('eon-install-unavailable'));
+  });
+
   if (!('serviceWorker' in navigator)) return;
   if (location.protocol !== 'http:' && location.protocol !== 'https:') return;
   if (!global.isSecureContext) return;

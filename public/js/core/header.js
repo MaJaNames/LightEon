@@ -26,6 +26,29 @@
     </div>`;
   }
 
+  const EDITOR_TOKEN_KEY = 'eon-recipe-editor-gh-token-v1';
+
+  function hasEditorToken() {
+    try {
+      return !!(global.localStorage && global.localStorage.getItem(EDITOR_TOKEN_KEY));
+    } catch (err) {
+      return false;
+    }
+  }
+
+  function visibleLinks(active) {
+    const showEditor = active === 'editor' || hasEditorToken();
+    return LINKS.filter((link) => link.id !== 'editor' || showEditor);
+  }
+
+  function navHtml(active) {
+    return visibleLinks(active).map((link) => {
+      const current = link.id === active;
+      return `<a class="site-nav-link${current ? ' is-active' : ''}" href="${link.href}"` +
+        `${current ? ' aria-current="page"' : ''}>${link.label}</a>`;
+    }).join('');
+  }
+
   class EonHeader extends HTMLElement {
     connectedCallback() {
       if (this.dataset.ready === '1') return;
@@ -38,12 +61,6 @@
       const printId = this.getAttribute('print-id') || '';
       const brand = this.hasAttribute('brand');
 
-      const nav = LINKS.map((link) => {
-        const current = link.id === active;
-        return `<a class="site-nav-link${current ? ' is-active' : ''}" href="${link.href}"` +
-          `${current ? ' aria-current="page"' : ''}>${link.label}</a>`;
-      }).join('');
-
       const brandHtml = brand
         ? `<a class="site-brand" href="index.html" aria-label="Эон Света — на главную">` +
           `<span class="site-brand-mark" aria-hidden="true">✦</span>` +
@@ -53,13 +70,31 @@
       this.innerHTML = `<header class="topbar site-topbar">
         ${menuButton(menuId, menuLabel)}
         ${brandHtml}
-        <nav class="site-nav" aria-label="Разделы сайта">${nav}</nav>
+        <nav class="site-nav" aria-label="Разделы сайта">${navHtml(active)}</nav>
         ${actions(themeId, printId)}
       </header>`;
+    }
+
+    refreshNav() {
+      const navEl = this.querySelector('.site-nav');
+      if (!navEl) return;
+      navEl.innerHTML = navHtml(this.getAttribute('active') || '');
     }
   }
 
   if (!global.customElements.get('eon-header')) {
     global.customElements.define('eon-header', EonHeader);
   }
+
+  // Ссылка «Редактор» появляется, если в браузере сохранён токен владельца.
+  function refreshAllHeaders() {
+    document.querySelectorAll('eon-header').forEach((el) => {
+      if (typeof el.refreshNav === 'function') el.refreshNav();
+    });
+  }
+
+  document.addEventListener('eon-editor-token-change', refreshAllHeaders);
+  global.addEventListener('storage', (event) => {
+    if (!event || event.key === EDITOR_TOKEN_KEY) refreshAllHeaders();
+  });
 })(window);

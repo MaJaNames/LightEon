@@ -151,7 +151,7 @@ function blankState() {
     filter: 'all',
     query: '',
     view: 'recipes',
-    summaryScope: 'all',
+    summaryScope: 'active',
     summaryHideDone: false,
     sumQuery: '',
     invQuery: '',
@@ -170,7 +170,8 @@ function blankState() {
     mapRouteSteps: false,
     mapRouteSlots: [],
     mapQuery: '',
-    settings: normalizeSettings()
+    settings: normalizeSettings(),
+    lastExportAt: 0
   };
 }
 
@@ -238,7 +239,7 @@ function loadState() {
           filter: ['all', 'active', 'done'].includes(data.filter) ? data.filter : 'all',
           query: typeof data.query === 'string' ? data.query.slice(0, 200) : '',
           view: ['recipes', 'catalog', 'summary', 'inventory', 'map', 'options'].includes(data.view) ? data.view : 'recipes',
-          summaryScope: ['all', 'active', 'selected'].includes(data.summaryScope) ? data.summaryScope : 'all',
+          summaryScope: ['all', 'active', 'selected'].includes(data.summaryScope) ? data.summaryScope : 'active',
           summaryHideDone: !!data.summaryHideDone,
           sumQuery: typeof data.sumQuery === 'string' ? data.sumQuery.slice(0, 200) : '',
           invQuery: typeof data.invQuery === 'string' ? data.invQuery.slice(0, 200) : '',
@@ -274,7 +275,8 @@ function loadState() {
           mapRouteSteps: !!data.mapRouteSteps,
           mapRouteSlots: normalizeMapRouteSlots(data.mapRouteSlots),
           mapQuery: typeof data.mapQuery === 'string' ? data.mapQuery.slice(0, 200) : '',
-          settings: normalizeSettings(data.settings)
+          settings: normalizeSettings(data.settings),
+          lastExportAt: Number(data.lastExportAt) || 0
         };
         loaded.recipes.forEach((recipe) => syncRecipeFromInventory(recipe, inventory));
         return loaded;
@@ -319,7 +321,8 @@ function saveState() {
       mapRouteSteps: !!state.mapRouteSteps,
       mapRouteSlots: normalizeMapRouteSlots(state.mapRouteSlots),
       mapQuery: state.mapQuery || '',
-      settings: normalizeSettings(state.settings)
+      settings: normalizeSettings(state.settings),
+      lastExportAt: Number(state.lastExportAt) || 0
     }));
     return true;
   } catch (err) {
