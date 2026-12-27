@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="ru" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#f4f1ea">
+<title>Предметы — Эон Света</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" type="image/svg+xml" href="icons/icon.svg">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="stylesheet" href="css/theme.css?v=22">
+<link rel="stylesheet" href="css/header.css?v=1">
+<link rel="stylesheet" href="css/items.css?v=2">
+<script src="js/core/theme.js?v=22"></script>
+<script src="js/core/header.js?v=5"></script>
+<script src="js/core/pwa.js?v=3"></script>
+</head>
+<body>
+<eon-header active="items" theme-id="themeBtn" brand></eon-header>
+
+<main class="items-page">
+  <section class="items-head">
+    <div class="items-kicker">Справочник предметов</div>
+    <h1>Все предметы</h1>
+    <p class="items-lead">Экипировка и расходники с описаниями, характеристиками, эффектами и рецептами. Всего <strong id="totalCountLabel">531</strong> предмет — данные из справочника игры.</p>
+  </section>
+
+  <section class="items-controls" aria-label="Поиск и фильтры предметов">
+    <div class="items-search search-box">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="M16.5 16.5 21 21"></path></svg>
+      <input id="itemsSearch" type="search" placeholder="Поиск: название, описание, эффект, ресурс…" autocomplete="off" spellcheck="false" aria-label="Поиск по предметам">
+      <kbd>/</kbd>
+    </div>
+
+    <div class="filter-row">
+      <div class="chip-group kind-group" role="group" aria-label="Вид предмета">
+        <button class="chip-filter is-active" type="button" data-kind="all" aria-pressed="true">Все <span id="kindAllCount">—</span></button>
+        <button class="chip-filter" type="button" data-kind="equipment" aria-pressed="false">Экипировка <span id="kindEquipmentCount">—</span></button>
+        <button class="chip-filter" type="button" data-kind="consumable" aria-pressed="false">Расходники <span id="kindConsumableCount">—</span></button>
+      </div>
+      <div class="chip-group rarity-group" id="rarityChips" role="group" aria-label="Фильтр по редкости"></div>
+    </div>
+
+    <div class="filter-row filter-row-fields">
+      <label class="select-wrap">
+        <span>Категория</span>
+        <select id="categoryFilter">
+          <option value="">Все категории</option>
+        </select>
+      </label>
+      <label class="select-wrap">
+        <span>Стихия</span>
+        <select id="elementFilter">
+          <option value="">Любая стихия</option>
+        </select>
+      </label>
+      <label class="select-wrap">
+        <span>Сортировка</span>
+        <select id="sortSelect">
+          <option value="default">По редкости</option>
+          <option value="name">По названию</option>
+          <option value="kind">По виду</option>
+        </select>
+      </label>
+      <button class="btn ghost small reset-filters" id="resetFilters" type="button">Сбросить фильтры</button>
+    </div>
+
+    <div class="items-result-bar">
+      <span id="itemsCount" aria-live="polite">Загрузка предметов…</span>
+      <span class="items-active-filters" id="activeFilters"></span>
+    </div>
+  </section>
+
+  <section class="items-results" aria-label="Список предметов">
+    <div class="items-grid" id="itemsGrid"></div>
+    <div class="items-more" id="itemsMore"></div>
+  </section>
+</main>
+
+<dialog class="item-modal" id="itemModal" aria-label="Карточка предмета"></dialog>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script src="js/core/util.js?v=22"></script>
+<script src="js/items.js?v=2"></script>
+</body>
+</html>

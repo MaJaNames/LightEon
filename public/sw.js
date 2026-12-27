@@ -1,7 +1,7 @@
 /* Service worker: кеширует оболочку сайта, данные и ресурсы для офлайн-режима. */
 'use strict';
 
-const CACHE_NAME = 'eon-sveta-v3';
+const CACHE_NAME = 'eon-sveta-v4';
 const CACHE_PREFIX = 'eon-sveta-';
 
 const PRECACHE = [
@@ -9,6 +9,7 @@ const PRECACHE = [
   './index.html',
   './checklist.html',
   './incubation.html',
+  './items.html',
   './showoff.html',
   './editor.html',
   './manifest.json',
@@ -16,6 +17,7 @@ const PRECACHE = [
   './css/header.css',
   './css/site.css',
   './css/checklist.css',
+  './css/items.css',
   './css/editor.css',
   './css/incubation.css',
   './js/core/theme.js',
@@ -35,12 +37,18 @@ const PRECACHE = [
   './js/checklist/app.js',
   './js/editor.js',
   './js/incubation.js',
+  './js/items.js',
   './data/site-data.js',
   './data/recipes/Wood.json',
   './data/recipes/Bronze.json',
   './data/recipes/Silver.json',
   './data/recipes/Gold.json',
   './data/recipes/Sky.json',
+  './data/items/Wood.json',
+  './data/items/Bronze.json',
+  './data/items/Silver.json',
+  './data/items/Gold.json',
+  './data/items/Sky.json',
   './icons/icon.svg',
   './icons/icon-180.png',
   './icons/icon-192.png',
