@@ -25,6 +25,13 @@
   const SORT_VALUES = ['default', 'name', 'kind', 'id'];
   const VIEW_KEY = 'eon-items-view-v1';
   const PAGE_SIZE = 60;
+  const CARD_STATS_LIMIT = 4;
+  const STAT_PRIORITY = [
+    'ОЗ', 'АТК', 'ШП', 'КШ', 'КУ', 'ЗС',
+    'БАЗОВАЯ ЗАЩИТА', 'БЛОКИРОВАНИЕ', 'УКЛОНЕНИЕ', 'БАЗОВОЕ УКЛОНЕНИЕ',
+    'СКРЫТНОСТЬ', 'ВНИМАТЕЛЬНОСТЬ', 'ИНИЦИАТИВА', 'МС', 'МЗ'
+  ];
+  const KEY_STATS = new Set(['ОЗ', 'АТК', 'ШП', 'КШ', 'КУ', 'ЗС']);
 
   const state = {
     items: [],
@@ -219,6 +226,53 @@
       .filter((part) => part && !isDash(part));
   }
 
+  function parseStatEntry(raw) {
+    const text = String(raw == null ? '' : raw).replace(/\s+/g, ' ').trim();
+    if (!text) return null;
+    const match = text.match(/^(.+?)\s+([+\-−]?\d.*)$/);
+    if (!match) {
+      return { raw: text, label: text, value: '', note: true, key: false, priority: 1000 };
+    }
+    const label = match[1].trim();
+    const value = match[2].trim().replace(/(\d)\s*\+\s*(\d)/g, '$1 + $2');
+    const upper = label.toUpperCase();
+    const priorityIndex = STAT_PRIORITY.indexOf(upper);
+    return {
+      raw: text,
+      label,
+      value,
+      note: false,
+      key: KEY_STATS.has(upper),
+      priority: priorityIndex >= 0 ? priorityIndex : 500
+    };
+  }
+
+  function compareStatEntries(a, b) {
+    return a.priority - b.priority;
+  }
+
+  function statTileHTML(entry) {
+    if (entry.note) return `<span class="stat-note">${esc(entry.label)}</span>`;
+    return `<span class="stat-tile${entry.key ? ' is-key' : ''}">` +
+      `<span class="stat-tile-label">${esc(entry.label)}</span>` +
+      `<span class="stat-tile-value">${esc(entry.value)}</span></span>`;
+  }
+
+  function statsGridHTML(entries, limit) {
+    const list = (entries || []).filter(Boolean);
+    if (!list.length) return '';
+    const real = list.filter((entry) => !entry.note);
+    const notes = list.filter((entry) => entry.note);
+    const shown = limit > 0 ? real.slice(0, limit) : real;
+    const hidden = real.length - shown.length;
+    let html = shown.map(statTileHTML).join('');
+    if (hidden > 0) {
+      html += `<span class="stat-more-note">ещё +${fmtNum(hidden)}</span>`;
+    }
+    html += notes.map(statTileHTML).join('');
+    return html;
+  }
+
   function fallbackStats(raw) {
     const labels = {
       hp: 'ОЗ', atk: 'АТК', hit: 'ШП', crit: 'КШ', critd: 'КУ', defp: 'Базовая защита',
@@ -290,6 +344,10 @@
 
     const stats = parseParamChips(parsed);
     if (!stats.length) stats.push(...fallbackStats(raw));
+    const statEntries = stats
+      .map(parseStatEntry)
+      .filter(Boolean)
+      .sort(compareStatEntries);
 
     const facts = [];
     if (damage) facts.push(['Тип урона', damage]);
@@ -337,7 +395,7 @@
       rarityCode: meta.code,
       rarityName: String(raw && raw.rank || meta.name),
       rarityColor: meta.color,
-      parsed, stats, facts, recipes, notes, effectsText
+      parsed, stats, statEntries, facts, recipes, notes, effectsText
     };
     const metaBits = [category];
     if (weapon) metaBits.push(weapon);
@@ -351,6 +409,7 @@
     const searchParts = [
       name, cleanName, String(id), category, typeName, weapon, armor,
       tags.map((tag) => `[${tag}] ${tag}`).join(' '),
+      stats.join(' '),
       meta.name, item.rarityName, element, damage,
       parsed.description, parsed.params, parsed.effects, parsed.extras.join(' '),
       raw && raw.damageType, notes.join(' '),
@@ -741,13 +800,12 @@
   }
 
   function itemCardHTML(item, query) {
-    const stats = item.stats.slice(0, 3).map((stat) => `<span class="mini-stat">${esc(stat)}</span>`).join('');
-    const more = item.stats.length > 3
-      ? `<span class="mini-stat more">+${fmtNum(item.stats.length - 3)}</span>`
+    const stats = item.statEntries.length
+      ? `<span class="item-card-stats stat-grid">${statsGridHTML(item.statEntries, CARD_STATS_LIMIT)}</span>`
       : '';
     const recipe = item.recipes.length ? '<span class="kind-pill recipe-pill">Рецепт</span>' : '';
     const tag = item.tag ? `<span class="kind-pill tag-pill">[${esc(item.tag)}]</span>` : '';
-    const aria = `${item.cleanName} — ${item.rarityName}, ${item.category}. Открыть описание`;
+    const aria = `${item.cleanName} — ${item.rarityName}, ${item.category}. Открыть карточку`;
     return `<button class="item-card" type="button" data-open-item="${item.id}" style="--rarity-color:${esc(item.rarityColor)}" aria-label="${esc(aria)}">` +
       `<span class="item-card-top">` +
         `<span class="rarity-pill">${esc(item.rarityName)}</span>` +
@@ -757,8 +815,8 @@
       `</span>` +
       `<span class="item-card-title">${highlight(item.cleanName, query)}</span>` +
       `<span class="item-card-meta">${esc(item.metaLine)}</span>` +
+      stats +
       `<span class="item-card-desc">${highlight(item.excerpt, query)}</span>` +
-      (stats ? `<span class="item-card-stats">${stats}${more}</span>` : '') +
       `<span class="item-card-foot"><span class="item-card-id">№ ${esc(String(item.id))}</span>` +
       `<span class="item-card-open">Подробнее →</span></span>` +
     `</button>`;
@@ -858,17 +916,18 @@
           `<button class="btn ghost small" type="button" data-modal-next title="Следующий предмет (→)" aria-label="Следующий предмет">→</button>` +
         `</div>`
       : '';
-    const statsHtml = item.stats.length
-      ? `<div class="stat-chips">${item.stats.map((stat) => `<span class="stat-chip">${esc(stat)}</span>`).join('')}</div>`
+    const statsHtml = item.statEntries.length
+      ? `<div class="stat-grid stat-grid-modal">${statsGridHTML(item.statEntries, 0)}</div>`
       : '';
     const factsHtml = item.facts.length
       ? `<dl class="item-facts">${item.facts.map(([label, value]) => factRowHTML(label, value)).join('')}</dl>`
       : '';
-    const characteristics = (statsHtml || factsHtml)
-      ? `<section class="item-section"><h3 class="item-section-title">Характеристики</h3>${statsHtml}${factsHtml}</section>`
+    const properties = (statsHtml || factsHtml)
+      ? `<section class="item-section item-section-props"><h3 class="item-section-title">Свойства</h3>${statsHtml}${factsHtml}</section>`
       : '';
     const description = item.parsed.description
-      ? `<p class="item-desc">${highlight(item.parsed.description, state.query)}</p>`
+      ? `<section class="item-section"><h3 class="item-section-title">Описание</h3>` +
+        `<p class="item-desc">${highlight(item.parsed.description, state.query)}</p></section>`
       : '';
     const effects = item.effectsText
       ? `<p class="item-effects-text">${esc(item.effectsText)}</p>`
@@ -899,8 +958,8 @@
         `<button class="icon-btn modal-close" type="button" data-close aria-label="Закрыть">✕</button>` +
       `</div>` +
       `<div class="ui-dialog-body item-modal-body">` +
+        properties +
         description +
-        characteristics +
         `<section class="item-section"><h3 class="item-section-title">Эффекты</h3>${effects}</section>` +
         `<section class="item-section"><h3 class="item-section-title">Рецепт</h3>${recipes}</section>` +
         notes +
