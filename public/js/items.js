@@ -23,20 +23,25 @@
   const ELEMENT_ORDER = ['Огонь', 'Вода', 'Лёд', 'Молния', 'Яд', 'Некротика', 'Псионика', 'Эфир', 'Без стихии'];
   const DAMAGE_TYPES = { piercing: 'Пронзающий', crushing: 'Крушащий', slashing: 'Рубящий' };
   const SORT_VALUES = ['default', 'name', 'kind', 'id'];
+  const VIEW_KEY = 'eon-items-view-v1';
   const PAGE_SIZE = 60;
 
   const state = {
     items: [],
     byId: new Map(),
+    tagCounts: new Map(),
     loading: true,
     error: '',
     query: '',
     kind: 'all',
     rarities: [],
+    tags: [],
+    tagSearch: '',
     category: '',
     element: '',
     sort: 'default',
     recipeOnly: false,
+    view: 'grid',
     limit: PAGE_SIZE,
     openId: null
   };
@@ -50,6 +55,10 @@
     count: $('#itemsCount'),
     active: $('#activeFilters'),
     rarityChips: $('#rarityChips'),
+    tagSearch: $('#tagSearch'),
+    tagSearchClear: $('#tagSearchClear'),
+    tagChips: $('#tagChips'),
+    tagEmpty: $('#tagEmpty'),
     category: $('#categoryFilter'),
     element: $('#elementFilter'),
     sort: $('#sortSelect'),
@@ -62,6 +71,7 @@
       equipment: $('#kindEquipmentCount'),
       consumable: $('#kindConsumableCount')
     },
+    viewToggle: $('#viewToggle'),
     sidebar: $('#sidebar'),
     scrim: $('#scrim'),
     sidebarClose: $('#sidebarClose'),
@@ -260,6 +270,12 @@
     const id = Number(raw && raw.id) || 0;
     const name = String(raw && raw.name || 'Без названия').trim();
     const cleanName = stripPrefix(name) || name;
+    const tagPrefix = name.match(/^\s*((?:\[[^\]]+\]\s*)+)/);
+    const tags = tagPrefix
+      ? (tagPrefix[1].match(/\[[^\]]+\]/g) || [])
+        .map((part) => part.slice(1, -1).trim())
+        .filter((tag, index, list) => tag && list.indexOf(tag) === index)
+      : [];
     const kind = raw && raw.kind === 'consumable' ? 'consumable' : 'equipment';
     const parsed = parseDesc(raw && raw.desc);
     const category = String(raw && raw.category || '').trim() || (kind === 'consumable' ? 'Расходники' : 'Экипировка');
@@ -315,7 +331,7 @@
 
     const effectsText = (!isDash(parsed.effects) ? parsed.effects : '') || structuredEffectsText(raw);
     const item = {
-      id, raw, name, cleanName, kind,
+      id, raw, name, cleanName, tags, tag: tags[0] || '', kind,
       kindLabel: KIND_LABEL[kind],
       category, typeName, weapon, armor, element, damage,
       rarityCode: meta.code,
@@ -334,6 +350,7 @@
 
     const searchParts = [
       name, cleanName, String(id), category, typeName, weapon, armor,
+      tags.map((tag) => `[${tag}] ${tag}`).join(' '),
       meta.name, item.rarityName, element, damage,
       parsed.description, parsed.params, parsed.effects, parsed.extras.join(' '),
       raw && raw.damageType, notes.join(' '),
@@ -394,6 +411,7 @@
     return state.items.filter((item) => {
       if (state.kind !== 'all' && item.kind !== state.kind) return false;
       if (state.rarities.length && !state.rarities.includes(item.rarityCode)) return false;
+      if (state.tags.length && !state.tags.some((tag) => item.tags.includes(tag))) return false;
       if (state.category && item.category !== state.category) return false;
       if (state.element && itemElement(item) !== state.element) return false;
       if (state.recipeOnly && !item.recipes.length) return false;
@@ -402,19 +420,55 @@
     }).sort(compareItems);
   }
 
+  function tagQueryNorm(value) {
+    return norm(value).replace(/[\[\]#]/g, '').trim();
+  }
+
+  function renderTagChips() {
+    if (!els.tagChips) return;
+    const query = tagQueryNorm(state.tagSearch);
+    const tags = Array.from(state.tagCounts.keys())
+      .filter((tag) => !query || norm(tag).includes(query))
+      .sort((a, b) => (state.tagCounts.get(b) - state.tagCounts.get(a)) || a.localeCompare(b, 'ru'));
+    els.tagChips.innerHTML = tags.map((tag) => {
+      const active = state.tags.includes(tag);
+      const count = state.tagCounts.get(tag) || 0;
+      return `<button class="tag-chip${active ? ' is-active' : ''}" type="button" data-tag="${esc(tag)}" ` +
+        `aria-pressed="${active ? 'true' : 'false'}" title="Тег [${esc(tag)}]">` +
+        `[${esc(tag)}] <span>${fmtNum(count)}</span></button>`;
+    }).join('');
+    if (els.tagEmpty) els.tagEmpty.hidden = tags.length > 0;
+  }
+
+  function syncTagSearchClear() {
+    const hasValue = !!(els.tagSearch && els.tagSearch.value);
+    if (els.tagSearchClear) els.tagSearchClear.hidden = !hasValue;
+  }
+
   function buildFilterOptions() {
     const rarityCounts = new Map();
     const categoryCounts = new Map();
     const elementCounts = new Map();
+    const tagCounts = new Map();
     const kindCounts = { all: state.items.length, equipment: 0, consumable: 0 };
 
     state.items.forEach((item) => {
       rarityCounts.set(item.rarityCode, (rarityCounts.get(item.rarityCode) || 0) + 1);
       categoryCounts.set(item.category, (categoryCounts.get(item.category) || 0) + 1);
+      item.tags.forEach((tag) => tagCounts.set(tag, (tagCounts.get(tag) || 0) + 1));
       const el = itemElement(item);
       if (el) elementCounts.set(el, (elementCounts.get(el) || 0) + 1);
       if (kindCounts[item.kind] != null) kindCounts[item.kind] += 1;
     });
+
+    state.tagCounts = tagCounts;
+    if (state.tags.length) {
+      const tagLookup = new Map(Array.from(tagCounts.keys()).map((tag) => [tag.toLowerCase(), tag]));
+      const seenTags = new Set();
+      state.tags = state.tags
+        .map((tag) => tagLookup.get(String(tag).toLowerCase()) || null)
+        .filter((tag) => tag && !seenTags.has(tag) && seenTags.add(tag));
+    }
 
     if (els.rarityChips) {
       els.rarityChips.innerHTML = RARITY_ORDER.map((code) => {
@@ -456,6 +510,9 @@
     state.rarities.forEach((code) => {
       entries.push({ key: 'rarity', value: code, label: RARITY_META[code] ? RARITY_META[code].name : code });
     });
+    state.tags.forEach((tag) => {
+      entries.push({ key: 'tag', value: tag, label: `[${tag}]` });
+    });
     if (state.category) entries.push({ key: 'category', value: state.category, label: state.category });
     if (state.element) entries.push({ key: 'element', value: state.element, label: state.element });
     if (state.recipeOnly) entries.push({ key: 'recipeOnly', value: '', label: 'только с рецептом' });
@@ -482,6 +539,8 @@
     if (els.element) els.element.value = state.element;
     if (els.sort) els.sort.value = state.sort;
     if (els.recipeOnly) els.recipeOnly.checked = state.recipeOnly;
+    if (els.tagSearch && els.tagSearch.value !== state.tagSearch) els.tagSearch.value = state.tagSearch;
+    syncTagSearchClear();
 
     $$('.chip-filter').forEach((btn) => {
       const active = btn.dataset.kind === state.kind;
@@ -493,16 +552,19 @@
       btn.classList.toggle('is-active', active);
       btn.setAttribute('aria-pressed', active ? 'true' : 'false');
     });
+    renderTagChips();
     renderActiveFilters();
   }
 
   function setControlsDisabled(disabled) {
-    [els.search, els.category, els.element, els.sort, els.recipeOnly].forEach((el) => {
+    [els.search, els.tagSearch, els.category, els.element, els.sort, els.recipeOnly].forEach((el) => {
       if (el) el.disabled = disabled;
     });
     if (els.searchClear) els.searchClear.disabled = disabled;
+    if (els.tagSearchClear) els.tagSearchClear.disabled = disabled;
     $$('.chip-filter').forEach((btn) => { btn.disabled = disabled; });
     $$('.rarity-chip', els.rarityChips).forEach((btn) => { btn.disabled = disabled; });
+    $$('.tag-chip', els.tagChips).forEach((btn) => { btn.disabled = disabled; });
     if (disabled) {
       if (els.reset) els.reset.disabled = true;
     } else {
@@ -515,12 +577,16 @@
     state.query = '';
     state.kind = 'all';
     state.rarities = [];
+    state.tags = [];
+    state.tagSearch = '';
     state.category = '';
     state.element = '';
     state.recipeOnly = false;
     state.limit = PAGE_SIZE;
     if (els.search) els.search.value = '';
+    if (els.tagSearch) els.tagSearch.value = '';
     syncSearchClear();
+    syncTagSearchClear();
     applyControlState();
     renderResults();
     writeUrlState();
@@ -536,6 +602,8 @@
       state.kind = 'all';
     } else if (key === 'rarity') {
       state.rarities = state.rarities.filter((code) => code !== value);
+    } else if (key === 'tag') {
+      state.tags = state.tags.filter((tag) => tag !== value);
     } else if (key === 'category') {
       state.category = '';
     } else if (key === 'element') {
@@ -561,6 +629,33 @@
     writeUrlState();
   }
 
+  /* ---------- Вид отображения ---------- */
+
+  function readSavedView() {
+    try {
+      return localStorage.getItem(VIEW_KEY) === 'list' ? 'list' : 'grid';
+    } catch (err) {
+      return 'grid';
+    }
+  }
+
+  function saveView() {
+    try {
+      localStorage.setItem(VIEW_KEY, state.view);
+    } catch (err) { /* хранилище может быть недоступно */ }
+  }
+
+  function applyViewState() {
+    if (els.grid) els.grid.classList.toggle('is-list', state.view === 'list');
+    if (els.viewToggle) {
+      $$('[data-view]', els.viewToggle).forEach((btn) => {
+        const active = btn.dataset.view === state.view;
+        btn.classList.toggle('is-active', active);
+        btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+      });
+    }
+  }
+
   /* ---------- Состояние в адресной строке ---------- */
 
   function readUrlState() {
@@ -574,6 +669,13 @@
     if (rarity) {
       const seen = new Set();
       state.rarities = rarity.split(',').filter((code) => RARITY_META[code] && !seen.has(code) && seen.add(code));
+    }
+    const tag = params.get('tag');
+    if (tag) {
+      const seen = new Set();
+      state.tags = tag.split(',')
+        .map((value) => value.trim())
+        .filter((value) => value && !seen.has(value.toLowerCase()) && seen.add(value.toLowerCase()));
     }
     const category = params.get('category');
     if (category) state.category = category;
@@ -593,6 +695,7 @@
       if (state.query.trim()) params.set('q', state.query.trim());
       if (state.kind !== 'all') params.set('kind', state.kind);
       if (state.rarities.length) params.set('rarity', state.rarities.join(','));
+      if (state.tags.length) params.set('tag', state.tags.join(','));
       if (state.category) params.set('category', state.category);
       if (state.element) params.set('element', state.element);
       if (state.sort !== 'default') params.set('sort', state.sort);
@@ -643,10 +746,12 @@
       ? `<span class="mini-stat more">+${fmtNum(item.stats.length - 3)}</span>`
       : '';
     const recipe = item.recipes.length ? '<span class="kind-pill recipe-pill">Рецепт</span>' : '';
+    const tag = item.tag ? `<span class="kind-pill tag-pill">[${esc(item.tag)}]</span>` : '';
     const aria = `${item.cleanName} — ${item.rarityName}, ${item.category}. Открыть описание`;
     return `<button class="item-card" type="button" data-open-item="${item.id}" style="--rarity-color:${esc(item.rarityColor)}" aria-label="${esc(aria)}">` +
       `<span class="item-card-top">` +
         `<span class="rarity-pill">${esc(item.rarityName)}</span>` +
+        tag +
         `<span class="kind-pill">${esc(item.kindLabel)}</span>` +
         recipe +
       `</span>` +
@@ -783,6 +888,7 @@
         `<div class="item-modal-head-main">` +
           `<div class="item-modal-badges">` +
             `<span class="rarity-pill">${esc(item.rarityName)}</span>` +
+            (item.tag ? `<span class="kind-pill tag-pill">[${esc(item.tag)}]</span>` : '') +
             `<span class="kind-pill">${esc(item.kindLabel)}</span>` +
             `<span class="kind-pill">${esc(item.category)}</span>` +
             `<span class="kind-pill">№ ${esc(String(item.id))}</span>` +
@@ -1041,6 +1147,50 @@
       });
     }
 
+    if (els.tagSearch) {
+      els.tagSearch.addEventListener('input', () => {
+        state.tagSearch = els.tagSearch.value;
+        syncTagSearchClear();
+        renderTagChips();
+      });
+    }
+
+    if (els.tagSearchClear) {
+      els.tagSearchClear.addEventListener('click', () => {
+        if (!els.tagSearch) return;
+        els.tagSearch.value = '';
+        state.tagSearch = '';
+        syncTagSearchClear();
+        renderTagChips();
+        els.tagSearch.focus();
+      });
+    }
+
+    if (els.tagChips) {
+      els.tagChips.addEventListener('click', (event) => {
+        const button = event.target.closest('[data-tag]');
+        if (!button || button.disabled || state.loading || state.error) return;
+        const tag = button.dataset.tag;
+        const index = state.tags.indexOf(tag);
+        if (index >= 0) state.tags.splice(index, 1);
+        else state.tags.push(tag);
+        state.limit = PAGE_SIZE;
+        refresh();
+      });
+    }
+
+    if (els.viewToggle) {
+      els.viewToggle.addEventListener('click', (event) => {
+        const button = event.target.closest('[data-view]');
+        if (!button) return;
+        const view = button.dataset.view === 'list' ? 'list' : 'grid';
+        if (view === state.view) return;
+        state.view = view;
+        saveView();
+        applyViewState();
+      });
+    }
+
     if (els.kindGroup) {
       els.kindGroup.addEventListener('click', (event) => {
         const button = event.target.closest('[data-kind]');
@@ -1235,9 +1385,11 @@
   }
 
   function init() {
+    state.view = readSavedView();
     readUrlState();
     bindTheme();
     bindEvents();
+    applyViewState();
     setControlsDisabled(true);
     if (window.EonUI && window.EonUI.bindBackToTop) {
       window.EonUI.bindBackToTop({ threshold: 700, label: 'Наверх' });
