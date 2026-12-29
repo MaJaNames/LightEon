@@ -473,15 +473,34 @@
     return norm(value).replace(/[\[\]#]/g, '').trim();
   }
 
+  function tagCountsForCategory() {
+    if (!state.category) return state.tagCounts;
+    const counts = new Map();
+    state.items.forEach((item) => {
+      if (item.category !== state.category) return;
+      item.tags.forEach((tag) => counts.set(tag, (counts.get(tag) || 0) + 1));
+    });
+    return counts;
+  }
+
+  function pruneTagsForCategory() {
+    if (!state.category) return false;
+    const counts = tagCountsForCategory();
+    const before = state.tags.length;
+    state.tags = state.tags.filter((tag) => counts.has(tag));
+    return state.tags.length !== before;
+  }
+
   function renderTagChips() {
     if (!els.tagChips) return;
+    const counts = tagCountsForCategory();
     const query = tagQueryNorm(state.tagSearch);
-    const tags = Array.from(state.tagCounts.keys())
+    const tags = Array.from(counts.keys())
       .filter((tag) => !query || norm(tag).includes(query))
-      .sort((a, b) => (state.tagCounts.get(b) - state.tagCounts.get(a)) || a.localeCompare(b, 'ru'));
+      .sort((a, b) => (counts.get(b) - counts.get(a)) || a.localeCompare(b, 'ru'));
     els.tagChips.innerHTML = tags.map((tag) => {
       const active = state.tags.includes(tag);
-      const count = state.tagCounts.get(tag) || 0;
+      const count = counts.get(tag) || 0;
       return `<button class="tag-chip${active ? ' is-active' : ''}" type="button" data-tag="${esc(tag)}" ` +
         `aria-pressed="${active ? 'true' : 'false'}" title="Тег [${esc(tag)}]">` +
         `[${esc(tag)}] <span>${fmtNum(count)}</span></button>`;
@@ -1157,9 +1176,11 @@
         if (state.category && !state.items.some((item) => item.category === state.category)) state.category = '';
         if (state.element && !state.items.some((item) => itemElement(item) === state.element)) state.element = '';
         buildFilterOptions();
+        const prunedTags = pruneTagsForCategory();
         setControlsDisabled(false);
         renderResults();
         applyHash(true);
+        if (prunedTags) writeUrlState();
       })
       .catch((err) => {
         state.loading = false;
@@ -1266,6 +1287,7 @@
     if (els.category) {
       els.category.addEventListener('change', () => {
         state.category = els.category.value;
+        pruneTagsForCategory();
         state.limit = PAGE_SIZE;
         refresh();
       });
