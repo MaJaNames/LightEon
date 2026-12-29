@@ -25,7 +25,6 @@
   const SORT_VALUES = ['default', 'name', 'kind', 'id'];
   const VIEW_KEY = 'eon-items-view-v1';
   const PAGE_SIZE = 60;
-  const CARD_STATS_LIMIT = 4;
   const STAT_PRIORITY = [
     'ОЗ', 'АТК', 'ШП', 'КШ', 'КУ', 'ЗС',
     'БАЗОВАЯ ЗАЩИТА', 'БЛОКИРОВАНИЕ', 'УКЛОНЕНИЕ', 'БАЗОВОЕ УКЛОНЕНИЕ',
@@ -258,19 +257,10 @@
       `<span class="stat-tile-value">${esc(entry.value)}</span></span>`;
   }
 
-  function statsGridHTML(entries, limit) {
+  function statsGridHTML(entries) {
     const list = (entries || []).filter(Boolean);
     if (!list.length) return '';
-    const real = list.filter((entry) => !entry.note);
-    const notes = list.filter((entry) => entry.note);
-    const shown = limit > 0 ? real.slice(0, limit) : real;
-    const hidden = real.length - shown.length;
-    let html = shown.map(statTileHTML).join('');
-    if (hidden > 0) {
-      html += `<span class="stat-more-note">ещё +${fmtNum(hidden)}</span>`;
-    }
-    html += notes.map(statTileHTML).join('');
-    return html;
+    return list.map(statTileHTML).join('');
   }
 
   function fallbackStats(raw) {
@@ -801,7 +791,7 @@
 
   function itemCardHTML(item, query) {
     const stats = item.statEntries.length
-      ? `<span class="item-card-stats stat-grid">${statsGridHTML(item.statEntries, CARD_STATS_LIMIT)}</span>`
+      ? `<span class="item-card-stats stat-grid">${statsGridHTML(item.statEntries)}</span>`
       : '';
     const recipe = item.recipes.length ? '<span class="kind-pill recipe-pill">Рецепт</span>' : '';
     const tag = item.tag ? `<span class="kind-pill tag-pill">[${esc(item.tag)}]</span>` : '';
@@ -917,7 +907,7 @@
         `</div>`
       : '';
     const statsHtml = item.statEntries.length
-      ? `<div class="stat-grid stat-grid-modal">${statsGridHTML(item.statEntries, 0)}</div>`
+      ? `<div class="stat-grid stat-grid-modal">${statsGridHTML(item.statEntries)}</div>`
       : '';
     const factsHtml = item.facts.length
       ? `<dl class="item-facts">${item.facts.map(([label, value]) => factRowHTML(label, value)).join('')}</dl>`

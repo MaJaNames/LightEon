@@ -286,11 +286,6 @@ a { color: var(--accent-ink); }
   background: color-mix(in srgb, var(--accent-soft) 55%, var(--panel));
 }
 .stat-tile.is-key .stat-tile-value { color: var(--accent-ink); }
-.stat-more-note {
-  grid-column: 1 / -1;
-  color: var(--muted);
-  font: 600 10.5px/1.2 var(--font-ui);
-}
 .stat-note {
   grid-column: 1 / -1;
   color: var(--muted);
@@ -338,8 +333,7 @@ a { color: var(--accent-ink); }
 }
 .items-grid.is-list .stat-tile-label { font-size: 9.5px; }
 .items-grid.is-list .stat-tile-value { font-size: 13.5px; }
-.items-grid.is-list .stat-note,
-.items-grid.is-list .stat-more-note { flex-basis: 100%; }
+.items-grid.is-list .stat-note { flex-basis: 100%; }
 .items-grid.is-list .item-card-desc {
   grid-area: desc; align-self: start; margin: 0;
   -webkit-line-clamp: 2;
