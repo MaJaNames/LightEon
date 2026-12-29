@@ -6,13 +6,33 @@ const DATA = window.EON_DATA;
 const { $, $$, esc, escRe } = window.EonUtil;
 const { search, snippet } = window.EonSiteSearch;
 
+const SCROLL_KEY = 'eon:scroll-positions';
+
 const state = {
   current: null,
   resultIndex: -1,
   results: [],
   query: '',
   searchChapter: '',
+  scrollMap: {},
 };
+
+let tocCleanup = null;
+let lastSearchFocus = null;
+
+function loadScrollMap() {
+  try {
+    const raw = sessionStorage.getItem(SCROLL_KEY);
+    const data = raw ? JSON.parse(raw) : {};
+    return data && typeof data === 'object' ? data : {};
+  } catch (err) { return {}; }
+}
+
+function saveScrollPosition(ch) {
+  if (!ch) return;
+  state.scrollMap[ch.id] = Math.max(0, window.scrollY || 0);
+  try { sessionStorage.setItem(SCROLL_KEY, JSON.stringify(state.scrollMap)); } catch (err) { /* ignore */ }
+}
 
 function inlineRuns(runs) {
   return runs.map(r => {
@@ -60,6 +80,8 @@ function findChapter(id) {
 }
 
 function renderChapter(ch, opts = {}) {
+  if (state.current && state.current !== ch) saveScrollPosition(state.current);
+  if (tocCleanup) { tocCleanup(); tocCleanup = null; }
   state.current = ch;
   const el = $('#content');
   const crumbPart = DATA.parts.find(p => p.id === ch.part);
@@ -97,10 +119,12 @@ function renderChapter(ch, opts = {}) {
   localStorage.setItem('eon:last', ch.id);
   document.title = `${ch.num ? ch.num + '. ' : ''}${ch.title} — Эон Света`;
   if (!opts.keepScroll) {
-    window.scrollTo({ top: 0, behavior: 'instant' });
-    $('#content').focus({ preventScroll: true });
+    const restore = opts.restoreScroll ? Number(state.scrollMap[ch.id] || 0) : 0;
+    window.scrollTo({ top: restore, behavior: 'auto' });
+    if (!restore) $('#content').focus({ preventScroll: true });
   }
   markNav(ch.id);
+  setupTocSpy();
   closeMenu();
 
   if (opts.highlight) {
@@ -112,6 +136,41 @@ function renderChapter(ch, opts = {}) {
       if (target) target.scrollIntoView({ block: 'start', behavior: 'auto' });
     });
   }
+}
+
+function setupTocSpy() {
+  const toc = $('.chapter-toc');
+  if (!toc) return;
+  const links = $$('.chapter-toc-links a', toc);
+  const sections = links.map((link) => {
+    const href = link.getAttribute('href') || '';
+    const id = href.split('/').pop();
+    return { link, el: id ? document.getElementById(id) : null };
+  }).filter((item) => item.el);
+  if (!sections.length) return;
+
+  let ticking = false;
+  const update = () => {
+    ticking = false;
+    const offset = 150;
+    let active = sections[0];
+    for (const item of sections) {
+      if (item.el.getBoundingClientRect().top <= offset) active = item;
+      else break;
+    }
+    if (window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 4) {
+      active = sections[sections.length - 1];
+    }
+    sections.forEach((item) => item.link.classList.toggle('is-active', item === active));
+  };
+  const onScroll = () => {
+    if (ticking) return;
+    ticking = true;
+    requestAnimationFrame(update);
+  };
+  window.addEventListener('scroll', onScroll, { passive: true });
+  update();
+  tocCleanup = () => window.removeEventListener('scroll', onScroll);
 }
 
 function highlightText(root, query, scroll = true) {
@@ -195,21 +254,21 @@ function routeFromHash() {
   const last = localStorage.getItem('eon:last');
   const ch = findChapter(last) || DATA.chapters[0];
   state.current = ch;
-  renderChapter(ch);
+  renderChapter(ch, { restoreScroll: true });
 }
 
 function closeMenu() {
-  $('#sidebar').classList.remove('open');
-  const scrim = $('.sidebar-scrim');
-  if (scrim) scrim.remove();
+  const sidebar = $('#sidebar');
+  if (sidebar) sidebar.classList.remove('open');
+  const scrim = $('#scrim');
+  if (scrim) scrim.classList.remove('show');
 }
 
 function openMenu() {
-  $('#sidebar').classList.add('open');
-  const scrim = document.createElement('div');
-  scrim.className = 'sidebar-scrim';
-  scrim.addEventListener('click', closeMenu);
-  document.body.append(scrim);
+  const sidebar = $('#sidebar');
+  if (sidebar) sidebar.classList.add('open');
+  const scrim = $('#scrim');
+  if (scrim) scrim.classList.add('show');
 }
 
 function filteredSearch(query) {
@@ -249,8 +308,14 @@ function flashCopied(btn, label) {
   }, 1600);
 }
 
+function setSearchCount(text) {
+  const el = $('#searchCount');
+  if (el) el.textContent = text || '';
+}
+
 function showSearchPrompt() {
   $('#results').innerHTML = `<div class="result-empty">Введите слово, название предмета, эффекта или команду.</div>`;
+  setSearchCount('');
 }
 
 function renderResults(list) {
@@ -258,11 +323,13 @@ function renderResults(list) {
   state.results = list;
   state.resultIndex = list.length ? 0 : -1;
   if (!list.length) {
+    setSearchCount('Ничего не найдено');
     box.innerHTML = state.searchChapter
       ? `<div class="result-empty">В выбранной главе ничего не найдено. Выберите «Все главы» или измените запрос.</div>`
       : `<div class="result-empty">Ничего не найдено. Попробуйте другое слово или команду.</div>`;
     return;
   }
+  setSearchCount(`Показано: ${list.length}`);
   box.innerHTML = list.map((e, i) => `
     <button class="result ${i === 0 ? 'sel' : ''}" type="button" data-i="${i}">
       <div class="r-title">${esc(e.ch.num ? e.ch.num + '. ' : '')}${esc(e.ch.title)}${e.secTitle ? ' · ' + esc(e.secTitle) : ''}</div>
@@ -288,7 +355,10 @@ function openResult(i) {
 }
 
 function openSearch() {
-  $('#searchPanel').hidden = false;
+  const panel = $('#searchPanel');
+  if (!panel || !panel.hidden) return;
+  lastSearchFocus = document.activeElement;
+  panel.hidden = false;
   const inp = $('#search2');
   const chapterSelect = $('#searchChapter');
   if (chapterSelect) chapterSelect.value = state.searchChapter;
@@ -300,8 +370,17 @@ function openSearch() {
 }
 
 function closeSearch() {
-  $('#searchPanel').hidden = true;
-  $('#search').blur();
+  const panel = $('#searchPanel');
+  if (!panel || panel.hidden) return;
+  panel.hidden = true;
+  const sidebarInput = $('#search');
+  if (sidebarInput) sidebarInput.value = state.query;
+  if (lastSearchFocus && lastSearchFocus !== sidebarInput && document.contains(lastSearchFocus)) {
+    lastSearchFocus.focus();
+  } else if (sidebarInput) {
+    sidebarInput.blur();
+  }
+  lastSearchFocus = null;
 }
 
 function moveSelection(delta) {
@@ -315,9 +394,14 @@ function moveSelection(delta) {
 /* Init */
 function init() {
   EonTheme.bindToggle($('#theme'));
+  state.scrollMap = loadScrollMap();
 
   buildNav();
   routeFromHash();
+  if (window.EonUI && window.EonUI.bindBackToTop) {
+    window.EonUI.bindBackToTop({ threshold: 700, label: 'Наверх' });
+  }
+  window.addEventListener('beforeunload', () => saveScrollPosition(state.current));
 
   window.addEventListener('hashchange', () => {
     const h = parseHash();
@@ -348,11 +432,24 @@ function init() {
     if (i >= 0 && i < DATA.chapters.length - 1) navigate(DATA.chapters[i + 1].id);
   });
 
-  $('#print').addEventListener('click', () => window.print());
-  $('#menu').addEventListener('click', openMenu);
+  const printBtn = $('#print');
+  if (printBtn) printBtn.addEventListener('click', () => window.print());
+  const menuBtn = $('#menu');
+  if (menuBtn) menuBtn.addEventListener('click', openMenu);
+  const scrim = $('#scrim');
+  if (scrim) scrim.addEventListener('click', closeMenu);
+  const headerSearch = $('#headerSearch');
+  if (headerSearch) headerSearch.addEventListener('click', openSearch);
 
-  const openFromInput = () => { state.query = $('#search').value; openSearch(); };
-  $('#search').addEventListener('focus', openFromInput);
+  const sidebarSearch = $('#search');
+  const openFromInput = () => {
+    state.query = sidebarSearch ? sidebarSearch.value : state.query;
+    openSearch();
+  };
+  if (sidebarSearch) {
+    sidebarSearch.addEventListener('focus', openFromInput);
+    sidebarSearch.addEventListener('input', () => { state.query = sidebarSearch.value; });
+  }
 
   const chapterSelect = $('#searchChapter');
   if (chapterSelect) {
@@ -380,6 +477,7 @@ function init() {
 
   $('#search2').addEventListener('input', e => {
     state.query = e.target.value;
+    if (sidebarSearch && sidebarSearch.value !== state.query) sidebarSearch.value = state.query;
     renderResults(filteredSearch(state.query));
   });
   $('#search2').addEventListener('keydown', e => {
@@ -394,10 +492,25 @@ function init() {
   });
 
   document.addEventListener('keydown', e => {
-    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
-      e.preventDefault(); openSearch();
+    const editable = e.target && (
+      e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' ||
+      e.target.tagName === 'SELECT' || e.target.isContentEditable
+    );
+    const isCtrlK = (e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'k';
+    const isSlash = e.key === '/' && !editable && !e.ctrlKey && !e.metaKey && !e.altKey;
+    if (isCtrlK || isSlash) {
+      e.preventDefault();
+      if (!$('#searchPanel').hidden) $('#search2').focus();
+      else openSearch();
+      return;
     }
-    if (e.key === 'Escape') closeSearch();
+    if (e.key === 'Escape') {
+      if (!$('#searchPanel').hidden) closeSearch();
+      else {
+        const sidebar = $('#sidebar');
+        if (sidebar && sidebar.classList.contains('open')) closeMenu();
+      }
+    }
   });
 }
 

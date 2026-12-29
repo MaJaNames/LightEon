@@ -9,11 +9,12 @@
 <link rel="manifest" href="manifest.json">
 <link rel="icon" type="image/svg+xml" href="icons/icon.svg">
 <link rel="apple-touch-icon" href="icons/icon-180.png">
-<link rel="stylesheet" href="css/theme.css">
-<link rel="stylesheet" href="css/site.css?v=3">
-<link rel="stylesheet" href="css/header.css?v=1">
-<script src="js/core/theme.js"></script>
-<script src="js/core/header.js?v=5"></script>
+<link rel="stylesheet" href="css/theme.css?v=23">
+<link rel="stylesheet" href="css/ui.css?v=1">
+<link rel="stylesheet" href="css/site.css?v=4">
+<link rel="stylesheet" href="css/header.css?v=2">
+<script src="js/core/theme.js?v=23"></script>
+<script src="js/core/header.js?v=6"></script>
 <script src="js/core/pwa.js?v=3"></script>
 </head>
 <body>
@@ -28,18 +29,20 @@
     </div>
     <div class="search-box">
       <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="M16.5 16.5 21 21"></path></svg>
-      <input id="search" type="search" placeholder="Поиск по методичке…" autocomplete="off" spellcheck="false">
+      <input id="search" type="search" placeholder="Поиск по методичке…" autocomplete="off" spellcheck="false" aria-label="Поиск по методичке">
       <kbd>Ctrl K</kbd>
     </div>
     <a class="nav-cta" href="checklist.html"><span aria-hidden="true">✦</span> Чек-лист рецептов</a>
-    <nav id="nav" class="nav"></nav>
+    <nav id="nav" class="nav" aria-label="Главы методички"></nav>
     <div class="sidebar-foot">
       <a class="ghost-btn" href="files/methodology.pdf" target="_blank" rel="noopener">Открыть PDF</a>
     </div>
   </aside>
 
+  <div class="scrim" id="scrim"></div>
+
   <main class="main">
-    <eon-header active="index" menu-id="menu" menu-label="Меню" theme-id="theme" print-id="print"></eon-header>
+    <eon-header active="index" menu-id="menu" menu-label="Меню" search-id="headerSearch" search-label="Поиск по методичке" theme-id="theme" print-id="print"></eon-header>
 
     <div id="crumbs" class="page-crumbs"></div>
     <article id="content" class="content" tabindex="-1"></article>
@@ -51,24 +54,26 @@
   </main>
 </div>
 
-<div id="searchPanel" class="search-panel" hidden>
+<div id="searchPanel" class="search-panel" role="dialog" aria-modal="true" aria-label="Поиск по методичке" hidden>
   <div class="search-panel-inner">
     <div class="search-head">
-      <input id="search2" type="search" placeholder="Искать: команда, редкость, эффект…" autocomplete="off">
-      <button id="searchClose" class="icon-btn" type="button" aria-label="Закрыть">✕</button>
+      <input id="search2" type="search" placeholder="Искать: команда, редкость, эффект…" autocomplete="off" spellcheck="false" aria-label="Поисковый запрос">
+      <button id="searchClose" class="icon-btn" type="button" aria-label="Закрыть поиск">✕</button>
     </div>
     <div class="search-filters">
       <label for="searchChapter">Искать в главе:</label>
       <select id="searchChapter"><option value="">Все главы</option></select>
+      <span class="search-count" id="searchCount" aria-live="polite"></span>
     </div>
     <div id="results" class="results"></div>
     <div class="search-hint"><kbd>↑</kbd><kbd>↓</kbd> — выбор · <kbd>Enter</kbd> — открыть · <kbd>Esc</kbd> — закрыть</div>
   </div>
 </div>
 
-<script src="js/core/util.js"></script>
+<script src="js/core/util.js?v=23"></script>
+<script src="js/core/ui.js?v=1"></script>
 <script src="data/site-data.js?v=1"></script>
 <script src="js/site/search.js"></script>
-<script src="js/site/app.js?v=4"></script>
+<script src="js/site/app.js?v=5"></script>
 </body>
 </html>

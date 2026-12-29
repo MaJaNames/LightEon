@@ -22,6 +22,7 @@
   ];
   const ELEMENT_ORDER = ['Огонь', 'Вода', 'Лёд', 'Молния', 'Яд', 'Некротика', 'Псионика', 'Эфир', 'Без стихии'];
   const DAMAGE_TYPES = { piercing: 'Пронзающий', crushing: 'Крушащий', slashing: 'Рубящий' };
+  const SORT_VALUES = ['default', 'name', 'kind', 'id'];
   const PAGE_SIZE = 60;
 
   const state = {
@@ -35,12 +36,15 @@
     category: '',
     element: '',
     sort: 'default',
+    recipeOnly: false,
     limit: PAGE_SIZE,
     openId: null
   };
 
   const els = {
     search: $('#itemsSearch'),
+    searchBox: $('#itemsSearchBox'),
+    searchClear: $('#searchClear'),
     grid: $('#itemsGrid'),
     more: $('#itemsMore'),
     count: $('#itemsCount'),
@@ -49,6 +53,7 @@
     category: $('#categoryFilter'),
     element: $('#elementFilter'),
     sort: $('#sortSelect'),
+    recipeOnly: $('#recipeOnlyFilter'),
     reset: $('#resetFilters'),
     total: $('#totalCountLabel'),
     kindGroup: $('.kind-group'),
@@ -57,11 +62,22 @@
       equipment: $('#kindEquipmentCount'),
       consumable: $('#kindConsumableCount')
     },
+    sidebar: $('#sidebar'),
+    scrim: $('#scrim'),
+    sidebarClose: $('#sidebarClose'),
+    sidebarShow: $('#sidebarShow'),
+    sidebarCount: $('#sidebarCount'),
+    filtersToggle: $('#filtersToggle'),
+    filtersBadge: $('#filtersBadge'),
+    headerSearch: $('#headerSearch'),
+    menuBtn: $('#menuBtn'),
+    toTopSidebar: $('#toTopSidebar'),
     modal: $('#itemModal'),
     toast: $('#toast')
   };
 
   let toastTimer = 0;
+  let urlTimer = 0;
 
   /* ---------- Текст и разбор описаний ---------- */
 
@@ -307,7 +323,10 @@
       rarityColor: meta.color,
       parsed, stats, facts, recipes, notes, effectsText
     };
-    item.metaLine = category + (weapon ? ` · ${weapon}` : '');
+    const metaBits = [category];
+    if (weapon) metaBits.push(weapon);
+    if (element && element !== 'Без стихии') metaBits.push(element);
+    item.metaLine = metaBits.join(' · ');
     item.excerpt = makeExcerpt(
       parsed.description || parsed.effects || parsed.params || notes.join(' '),
       175
@@ -362,7 +381,12 @@
         (RARITY_ORDER.indexOf(a.rarityCode) - RARITY_ORDER.indexOf(b.rarityCode)) ||
         (a.id - b.id);
     }
+    if (state.sort === 'id') return a.id - b.id;
     return (RARITY_ORDER.indexOf(a.rarityCode) - RARITY_ORDER.indexOf(b.rarityCode)) || (a.id - b.id);
+  }
+
+  function itemElement(item) {
+    return item.element || 'Без стихии';
   }
 
   function filteredItems() {
@@ -371,7 +395,8 @@
       if (state.kind !== 'all' && item.kind !== state.kind) return false;
       if (state.rarities.length && !state.rarities.includes(item.rarityCode)) return false;
       if (state.category && item.category !== state.category) return false;
-      if (state.element && item.element !== state.element) return false;
+      if (state.element && itemElement(item) !== state.element) return false;
+      if (state.recipeOnly && !item.recipes.length) return false;
       if (tokens.length && !tokens.every((token) => item.searchText.includes(token))) return false;
       return true;
     }).sort(compareItems);
@@ -386,7 +411,8 @@
     state.items.forEach((item) => {
       rarityCounts.set(item.rarityCode, (rarityCounts.get(item.rarityCode) || 0) + 1);
       categoryCounts.set(item.category, (categoryCounts.get(item.category) || 0) + 1);
-      if (item.element) elementCounts.set(item.element, (elementCounts.get(item.element) || 0) + 1);
+      const el = itemElement(item);
+      if (el) elementCounts.set(el, (elementCounts.get(el) || 0) + 1);
       if (kindCounts[item.kind] != null) kindCounts[item.kind] += 1;
     });
 
@@ -423,10 +449,39 @@
     if (els.total) els.total.textContent = fmtNum(state.items.length);
   }
 
+  function activeFilterEntries() {
+    const entries = [];
+    if (state.query.trim()) entries.push({ key: 'query', value: '', label: `поиск: «${state.query.trim()}»` });
+    if (state.kind !== 'all') entries.push({ key: 'kind', value: state.kind, label: KIND_LABEL[state.kind] || state.kind });
+    state.rarities.forEach((code) => {
+      entries.push({ key: 'rarity', value: code, label: RARITY_META[code] ? RARITY_META[code].name : code });
+    });
+    if (state.category) entries.push({ key: 'category', value: state.category, label: state.category });
+    if (state.element) entries.push({ key: 'element', value: state.element, label: state.element });
+    if (state.recipeOnly) entries.push({ key: 'recipeOnly', value: '', label: 'только с рецептом' });
+    return entries;
+  }
+
+  function renderActiveFilters() {
+    const entries = activeFilterEntries();
+    if (els.active) {
+      els.active.innerHTML = entries.map((entry) =>
+        `<button class="active-filter-chip" type="button" data-remove-filter="${esc(entry.key)}" data-filter-value="${esc(entry.value)}" aria-label="Убрать фильтр: ${esc(entry.label)}">` +
+        `${esc(entry.label)} <span aria-hidden="true">✕</span></button>`
+      ).join('');
+    }
+    if (els.filtersBadge) {
+      els.filtersBadge.hidden = !entries.length;
+      els.filtersBadge.textContent = String(entries.length);
+    }
+    if (els.reset) els.reset.disabled = state.loading || !!state.error || !entries.length;
+  }
+
   function applyControlState() {
     if (els.category) els.category.value = state.category;
     if (els.element) els.element.value = state.element;
     if (els.sort) els.sort.value = state.sort;
+    if (els.recipeOnly) els.recipeOnly.checked = state.recipeOnly;
 
     $$('.chip-filter').forEach((btn) => {
       const active = btn.dataset.kind === state.kind;
@@ -438,21 +493,14 @@
       btn.classList.toggle('is-active', active);
       btn.setAttribute('aria-pressed', active ? 'true' : 'false');
     });
-
-    const parts = [];
-    if (state.query.trim()) parts.push(`поиск «${state.query.trim()}»`);
-    if (state.kind !== 'all') parts.push(KIND_LABEL[state.kind]);
-    state.rarities.forEach((code) => parts.push(RARITY_META[code] ? RARITY_META[code].name : code));
-    if (state.category) parts.push(state.category);
-    if (state.element) parts.push(state.element);
-    if (els.active) els.active.textContent = parts.length ? `Активно: ${parts.join(' · ')}` : '';
-    if (els.reset) els.reset.disabled = state.loading || !!state.error || !parts.length;
+    renderActiveFilters();
   }
 
   function setControlsDisabled(disabled) {
-    [els.search, els.category, els.element, els.sort].forEach((el) => {
+    [els.search, els.category, els.element, els.sort, els.recipeOnly].forEach((el) => {
       if (el) el.disabled = disabled;
     });
+    if (els.searchClear) els.searchClear.disabled = disabled;
     $$('.chip-filter').forEach((btn) => { btn.disabled = disabled; });
     $$('.rarity-chip', els.rarityChips).forEach((btn) => { btn.disabled = disabled; });
     if (disabled) {
@@ -462,22 +510,99 @@
     }
   }
 
-  function resetFilters() {
+  function resetFilters(options) {
+    const keepFocus = !options || options.keepFocus !== false;
     state.query = '';
     state.kind = 'all';
     state.rarities = [];
     state.category = '';
     state.element = '';
+    state.recipeOnly = false;
     state.limit = PAGE_SIZE;
     if (els.search) els.search.value = '';
+    syncSearchClear();
     applyControlState();
     renderResults();
-    if (els.search) els.search.focus();
+    writeUrlState();
+    if (keepFocus && els.search) els.search.focus();
+  }
+
+  function removeFilter(key, value) {
+    if (key === 'query') {
+      state.query = '';
+      if (els.search) els.search.value = '';
+      syncSearchClear();
+    } else if (key === 'kind') {
+      state.kind = 'all';
+    } else if (key === 'rarity') {
+      state.rarities = state.rarities.filter((code) => code !== value);
+    } else if (key === 'category') {
+      state.category = '';
+    } else if (key === 'element') {
+      state.element = '';
+    } else if (key === 'recipeOnly') {
+      state.recipeOnly = false;
+    } else {
+      return;
+    }
+    state.limit = PAGE_SIZE;
+    refresh();
+  }
+
+  function syncSearchClear() {
+    const hasValue = !!(els.search && els.search.value);
+    if (els.searchBox) els.searchBox.classList.toggle('has-value', hasValue);
+    if (els.searchClear) els.searchClear.hidden = !hasValue;
   }
 
   function refresh() {
     applyControlState();
     renderResults();
+    writeUrlState();
+  }
+
+  /* ---------- Состояние в адресной строке ---------- */
+
+  function readUrlState() {
+    let params;
+    try { params = new URLSearchParams(location.search); } catch (err) { return; }
+    const q = params.get('q');
+    if (q) state.query = q;
+    const kind = params.get('kind');
+    if (kind === 'equipment' || kind === 'consumable') state.kind = kind;
+    const rarity = params.get('rarity');
+    if (rarity) {
+      const seen = new Set();
+      state.rarities = rarity.split(',').filter((code) => RARITY_META[code] && !seen.has(code) && seen.add(code));
+    }
+    const category = params.get('category');
+    if (category) state.category = category;
+    const element = params.get('element');
+    if (element) state.element = element;
+    const sort = params.get('sort');
+    if (SORT_VALUES.includes(sort)) state.sort = sort;
+    state.recipeOnly = params.get('recipe') === '1';
+    if (els.search) els.search.value = state.query;
+    syncSearchClear();
+  }
+
+  function writeUrlState() {
+    clearTimeout(urlTimer);
+    urlTimer = window.setTimeout(() => {
+      const params = new URLSearchParams();
+      if (state.query.trim()) params.set('q', state.query.trim());
+      if (state.kind !== 'all') params.set('kind', state.kind);
+      if (state.rarities.length) params.set('rarity', state.rarities.join(','));
+      if (state.category) params.set('category', state.category);
+      if (state.element) params.set('element', state.element);
+      if (state.sort !== 'default') params.set('sort', state.sort);
+      if (state.recipeOnly) params.set('recipe', '1');
+      const query = params.toString();
+      const hash = /^#item-\d+$/.test(location.hash || '') ? location.hash : '';
+      try {
+        history.replaceState(history.state, '', `${location.pathname}${query ? `?${query}` : ''}${hash}`);
+      } catch (err) { /* file:// и встроенные просмотрщики могут запрещать */ }
+    }, 160);
   }
 
   /* ---------- Отрисовка ---------- */
@@ -493,7 +618,9 @@
     if (els.grid) els.grid.innerHTML = Array.from({ length: 9 }, skeletonHTML).join('');
     if (els.more) els.more.innerHTML = '';
     if (els.count) els.count.textContent = 'Загрузка предметов…';
-    if (els.active) els.active.textContent = '';
+    if (els.sidebarCount) els.sidebarCount.textContent = 'Загрузка…';
+    if (els.sidebarShow) els.sidebarShow.textContent = 'Показать результаты';
+    if (els.active) els.active.innerHTML = '';
   }
 
   function renderError() {
@@ -506,6 +633,8 @@
     }
     if (els.more) els.more.innerHTML = '';
     if (els.count) els.count.textContent = 'Загрузка не удалась';
+    if (els.sidebarCount) els.sidebarCount.textContent = 'Не удалось загрузить данные';
+    if (els.sidebarShow) els.sidebarShow.textContent = 'Показать результаты';
   }
 
   function itemCardHTML(item, query) {
@@ -513,11 +642,13 @@
     const more = item.stats.length > 3
       ? `<span class="mini-stat more">+${fmtNum(item.stats.length - 3)}</span>`
       : '';
+    const recipe = item.recipes.length ? '<span class="kind-pill recipe-pill">Рецепт</span>' : '';
     const aria = `${item.cleanName} — ${item.rarityName}, ${item.category}. Открыть описание`;
     return `<button class="item-card" type="button" data-open-item="${item.id}" style="--rarity-color:${esc(item.rarityColor)}" aria-label="${esc(aria)}">` +
       `<span class="item-card-top">` +
         `<span class="rarity-pill">${esc(item.rarityName)}</span>` +
         `<span class="kind-pill">${esc(item.kindLabel)}</span>` +
+        recipe +
       `</span>` +
       `<span class="item-card-title">${highlight(item.cleanName, query)}</span>` +
       `<span class="item-card-meta">${esc(item.metaLine)}</span>` +
@@ -564,6 +695,16 @@
         : `Найдено ${fmtNum(found.length)} из ${fmtNum(state.items.length)}` +
           (remaining > 0 ? ` · показано ${fmtNum(visible.length)}` : '');
     }
+    if (els.sidebarCount) {
+      els.sidebarCount.textContent = found.length === state.items.length
+        ? `Показано ${fmtNum(visible.length)} из ${fmtNum(state.items.length)}`
+        : `Найдено ${fmtNum(found.length)} из ${fmtNum(state.items.length)}`;
+    }
+    if (els.sidebarShow) {
+      els.sidebarShow.textContent = found.length
+        ? `Показать результаты (${fmtNum(found.length)})`
+        : 'Показать результаты';
+    }
     updateCardSelection();
     if (options && options.keepMoreFocus && els.more) {
       const button = $('#loadMoreBtn');
@@ -587,7 +728,31 @@
       `<ul class="recipe-list">${rows}</ul></div>`;
   }
 
+  function modalNavList() {
+    const found = filteredItems();
+    return found.length ? found : state.items;
+  }
+
+  function modalNavInfo(id) {
+    const list = modalNavList();
+    const index = list.findIndex((item) => item.id === id);
+    return {
+      list,
+      index,
+      total: list.length,
+      position: index >= 0 ? index + 1 : 0
+    };
+  }
+
   function buildModalHTML(item) {
+    const nav = modalNavInfo(item.id);
+    const navHtml = nav.total > 1
+      ? `<div class="modal-nav">` +
+          `<button class="btn ghost small" type="button" data-modal-prev title="Предыдущий предмет (←)" aria-label="Предыдущий предмет">←</button>` +
+          `<span class="modal-nav-pos" aria-label="Позиция в списке">${esc(fmtNum(nav.position))} / ${esc(fmtNum(nav.total))}</span>` +
+          `<button class="btn ghost small" type="button" data-modal-next title="Следующий предмет (→)" aria-label="Следующий предмет">→</button>` +
+        `</div>`
+      : '';
     const statsHtml = item.stats.length
       ? `<div class="stat-chips">${item.stats.map((stat) => `<span class="stat-chip">${esc(stat)}</span>`).join('')}</div>`
       : '';
@@ -598,7 +763,7 @@
       ? `<section class="item-section"><h3 class="item-section-title">Характеристики</h3>${statsHtml}${factsHtml}</section>`
       : '';
     const description = item.parsed.description
-      ? `<p class="item-desc">${esc(item.parsed.description)}</p>`
+      ? `<p class="item-desc">${highlight(item.parsed.description, state.query)}</p>`
       : '';
     const effects = item.effectsText
       ? `<p class="item-effects-text">${esc(item.effectsText)}</p>`
@@ -613,8 +778,8 @@
     const sub = item.metaLine +
       (item.element && item.element !== 'Без стихии' ? ` · стихия: ${item.element}` : '');
 
-    return `<div class="item-modal-card" role="document" style="--rarity-color:${esc(item.rarityColor)}">` +
-      `<div class="item-modal-head">` +
+    return `<div class="ui-dialog-card item-modal-card" role="document" style="--rarity-color:${esc(item.rarityColor)}">` +
+      `<div class="ui-dialog-head item-modal-head">` +
         `<div class="item-modal-head-main">` +
           `<div class="item-modal-badges">` +
             `<span class="rarity-pill">${esc(item.rarityName)}</span>` +
@@ -622,21 +787,22 @@
             `<span class="kind-pill">${esc(item.category)}</span>` +
             `<span class="kind-pill">№ ${esc(String(item.id))}</span>` +
           `</div>` +
-          `<h2 class="item-modal-title">${esc(item.cleanName)}</h2>` +
+          `<h2 class="item-modal-title">${highlight(item.cleanName, state.query)}</h2>` +
           `<div class="item-modal-sub">${esc(sub)}</div>` +
         `</div>` +
         `<button class="icon-btn modal-close" type="button" data-close aria-label="Закрыть">✕</button>` +
       `</div>` +
-      `<div class="item-modal-body">` +
+      `<div class="ui-dialog-body item-modal-body">` +
         description +
         characteristics +
         `<section class="item-section"><h3 class="item-section-title">Эффекты</h3>${effects}</section>` +
         `<section class="item-section"><h3 class="item-section-title">Рецепт</h3>${recipes}</section>` +
         notes +
       `</div>` +
-      `<div class="item-modal-foot">` +
-        `<button class="btn ghost small" type="button" data-copy-link>Скопировать ссылку</button>` +
+      `<div class="ui-dialog-foot item-modal-foot">` +
+        navHtml +
         `<span class="spacer"></span>` +
+        `<button class="btn ghost small" type="button" data-copy-link>Скопировать ссылку</button>` +
         `<button class="btn ghost small" type="button" data-close>Закрыть</button>` +
       `</div>` +
     `</div>`;
@@ -688,6 +854,15 @@
     if (updateHash) setHash(item.id);
   }
 
+  function navigateModal(delta) {
+    if (state.openId == null) return;
+    const nav = modalNavInfo(state.openId);
+    if (nav.total <= 1 || nav.index < 0) return;
+    const nextIndex = (nav.index + delta + nav.total) % nav.total;
+    const next = nav.list[nextIndex];
+    if (next) openItem(next);
+  }
+
   function handleModalClosed() {
     const wasOpen = state.openId !== null;
     state.openId = null;
@@ -724,6 +899,10 @@
   }
 
   function showToast(message) {
+    if (window.EonUI && window.EonUI.toast) {
+      window.EonUI.toast(message);
+      return;
+    }
     if (!els.toast) return;
     els.toast.textContent = message;
     els.toast.classList.add('show');
@@ -752,6 +931,36 @@
       showToast('Ссылка на предмет скопирована');
     } catch (err) {
       showToast('Не удалось скопировать ссылку');
+    }
+  }
+
+  /* ---------- Боковая панель на мобильных ---------- */
+
+  function openSidebar() {
+    if (!els.sidebar) return;
+    els.sidebar.classList.add('open');
+    if (els.scrim) els.scrim.classList.add('show');
+  }
+
+  function closeSidebar() {
+    if (!els.sidebar) return;
+    els.sidebar.classList.remove('open');
+    if (els.scrim) els.scrim.classList.remove('show');
+  }
+
+  function focusSearch(selectAll) {
+    if (!els.search || els.search.disabled) return;
+    const mobile = window.matchMedia && window.matchMedia('(max-width: 980px)').matches;
+    if (mobile) {
+      openSidebar();
+      window.setTimeout(() => {
+        if (!els.search) return;
+        els.search.focus();
+        if (selectAll) els.search.select();
+      }, 240);
+    } else {
+      els.search.focus();
+      if (selectAll) els.search.select();
     }
   }
 
@@ -790,6 +999,8 @@
         state.byId = new Map(items.map((item) => [item.id, item]));
         state.loading = false;
         state.error = '';
+        if (state.category && !state.items.some((item) => item.category === state.category)) state.category = '';
+        if (state.element && !state.items.some((item) => itemElement(item) === state.element)) state.element = '';
         buildFilterOptions();
         setControlsDisabled(false);
         renderResults();
@@ -813,7 +1024,20 @@
         if (els.search.value === state.query) return;
         state.query = els.search.value;
         state.limit = PAGE_SIZE;
+        syncSearchClear();
         refresh();
+      });
+    }
+
+    if (els.searchClear) {
+      els.searchClear.addEventListener('click', () => {
+        if (!els.search) return;
+        els.search.value = '';
+        state.query = '';
+        state.limit = PAGE_SIZE;
+        syncSearchClear();
+        refresh();
+        els.search.focus();
       });
     }
 
@@ -864,8 +1088,24 @@
       });
     }
 
+    if (els.recipeOnly) {
+      els.recipeOnly.addEventListener('change', () => {
+        state.recipeOnly = els.recipeOnly.checked;
+        state.limit = PAGE_SIZE;
+        refresh();
+      });
+    }
+
     if (els.reset) {
-      els.reset.addEventListener('click', resetFilters);
+      els.reset.addEventListener('click', () => resetFilters());
+    }
+
+    if (els.active) {
+      els.active.addEventListener('click', (event) => {
+        const button = event.target.closest('[data-remove-filter]');
+        if (!button) return;
+        removeFilter(button.dataset.removeFilter, button.dataset.filterValue || '');
+      });
     }
 
     if (els.grid) {
@@ -907,11 +1147,57 @@
         }
         if (event.target.closest('[data-copy-link]')) {
           copyModalLink();
+          return;
+        }
+        if (event.target.closest('[data-modal-prev]')) {
+          navigateModal(-1);
+          return;
+        }
+        if (event.target.closest('[data-modal-next]')) {
+          navigateModal(1);
+        }
+      });
+      els.modal.addEventListener('keydown', (event) => {
+        if (event.altKey || event.ctrlKey || event.metaKey) return;
+        if (event.key === 'ArrowLeft') {
+          event.preventDefault();
+          navigateModal(-1);
+        } else if (event.key === 'ArrowRight') {
+          event.preventDefault();
+          navigateModal(1);
         }
       });
       els.modal.addEventListener('close', handleModalClosed);
       els.modal.addEventListener('cancel', handleModalClosed);
     }
+
+    if (els.scrim) els.scrim.addEventListener('click', closeSidebar);
+    if (els.sidebarClose) els.sidebarClose.addEventListener('click', closeSidebar);
+    if (els.sidebarShow) els.sidebarShow.addEventListener('click', closeSidebar);
+    if (els.filtersToggle) {
+      els.filtersToggle.addEventListener('click', () => {
+        if (els.sidebar && els.sidebar.classList.contains('open')) closeSidebar();
+        else openSidebar();
+      });
+    }
+    if (els.menuBtn) {
+      els.menuBtn.addEventListener('click', () => {
+        if (els.sidebar && els.sidebar.classList.contains('open')) closeSidebar();
+        else openSidebar();
+      });
+    }
+    if (els.headerSearch) {
+      els.headerSearch.addEventListener('click', () => focusSearch(true));
+    }
+    if (els.toTopSidebar) {
+      els.toTopSidebar.addEventListener('click', () => {
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      });
+    }
+
+    window.addEventListener('resize', () => {
+      if (window.innerWidth > 980 && els.sidebar && els.sidebar.classList.contains('open')) closeSidebar();
+    });
 
     window.addEventListener('hashchange', () => {
       if (!state.loading && !state.error) applyHash();
@@ -924,15 +1210,16 @@
         target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' ||
         target.tagName === 'SELECT' || target.isContentEditable
       );
+      if (event.key === 'Escape' && els.sidebar && els.sidebar.classList.contains('open')) {
+        closeSidebar();
+        return;
+      }
       const isCtrlK = (event.ctrlKey || event.metaKey) && !event.shiftKey && event.key.toLowerCase() === 'k';
       const isSlash = event.key === '/' && !event.ctrlKey && !event.metaKey && !editable;
       if (!isCtrlK && !isSlash) return;
       if (els.modal && els.modal.open) return;
       event.preventDefault();
-      if (els.search && !els.search.disabled) {
-        els.search.focus();
-        els.search.select();
-      }
+      focusSearch(true);
     });
   }
 
@@ -948,9 +1235,13 @@
   }
 
   function init() {
+    readUrlState();
     bindTheme();
     bindEvents();
     setControlsDisabled(true);
+    if (window.EonUI && window.EonUI.bindBackToTop) {
+      window.EonUI.bindBackToTop({ threshold: 700, label: 'Наверх' });
+    }
     loadItems();
   }
 

@@ -17,11 +17,17 @@
     return `<button class="icon-btn site-menu" id="${id}" type="button" aria-label="${aria}">☰</button>`;
   }
 
-  function actions(themeId, printId) {
+  function actions(themeId, printId, searchId, searchLabel) {
+    const search = searchId
+      ? `<button class="icon-btn" id="${searchId}" type="button" title="${searchLabel || 'Поиск (Ctrl+K)'}" aria-label="${searchLabel || 'Поиск'}">` +
+        `<svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><circle cx="11" cy="11" r="7" fill="none" stroke="currentColor" stroke-width="2"></circle><path d="M16.5 16.5 21 21" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"></path></svg>` +
+        `</button>`
+      : '';
     const print = printId
       ? `<button class="icon-btn" id="${printId}" type="button" title="Печать" aria-label="Печать">⎙</button>`
       : '';
     return `<div class="site-actions">
+      ${search}
       ${print}
       <button class="icon-btn" id="${themeId}" type="button" title="Тёмная тема" aria-label="Переключить тему">☾</button>
     </div>`;
@@ -60,6 +66,8 @@
       const menuLabel = this.getAttribute('menu-label') || '';
       const themeId = this.getAttribute('theme-id') || 'themeBtn';
       const printId = this.getAttribute('print-id') || '';
+      const searchId = this.getAttribute('search-id') || '';
+      const searchLabel = this.getAttribute('search-label') || '';
       const brand = this.hasAttribute('brand');
 
       const brandHtml = brand
@@ -72,7 +80,7 @@
         ${menuButton(menuId, menuLabel)}
         ${brandHtml}
         <nav class="site-nav" aria-label="Разделы сайта">${navHtml(active)}</nav>
-        ${actions(themeId, printId)}
+        ${actions(themeId, printId, searchId, searchLabel)}
       </header>`;
     }
 

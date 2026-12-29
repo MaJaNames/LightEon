@@ -9,64 +9,36 @@
 <link rel="manifest" href="manifest.json">
 <link rel="icon" type="image/svg+xml" href="icons/icon.svg">
 <link rel="apple-touch-icon" href="icons/icon-180.png">
-<link rel="stylesheet" href="css/theme.css?v=10">
-<link rel="stylesheet" href="css/header.css?v=1">
-<script src="js/core/theme.js?v=10"></script>
-<script src="js/core/header.js?v=5"></script>
+<link rel="stylesheet" href="css/theme.css?v=23">
+<link rel="stylesheet" href="css/ui.css?v=1">
+<link rel="stylesheet" href="css/header.css?v=2">
+<script src="js/core/theme.js?v=23"></script>
+<script src="js/core/header.js?v=6"></script>
 <script src="js/core/pwa.js?v=3"></script>
 <style>
-  * { box-sizing: border-box; }
   body {
     margin: 0; background: var(--bg); color: var(--ink);
-    font: 14px/1.5 ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+    font: 14px/1.5 var(--font-ui);
     -webkit-font-smoothing: antialiased;
-  }
-  button { font: inherit; }
-  .topbar {
-    position: sticky; top: 0; z-index: 5;
-    display: flex; align-items: center; gap: 12px;
-    padding: 10px 16px; border-bottom: 1px solid var(--line); background: var(--bg-elev);
   }
   .crumbs { display: flex; align-items: center; gap: 8px; font-size: 13px; }
   .crumbs a { color: var(--accent-ink); text-decoration: none; }
   .crumbs a:hover { text-decoration: underline; }
   .crumbs .sep { color: var(--muted); }
   .crumbs b { font-weight: 600; }
-  .icon-btn {
-    margin-left: auto; width: 32px; height: 32px; padding: 0;
-    border: 1px solid var(--line); border-radius: 8px; background: var(--panel);
-    color: var(--ink); font-size: 15px; cursor: pointer;
-  }
-  .icon-btn:hover { border-color: var(--accent); color: var(--accent-ink); }
   .page {
-    max-width: 1020px; margin: 0 auto; padding: 20px 16px 60px;
-    display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px;
+    max-width: 1020px; margin: 0 auto; padding: 28px 24px 64px;
+    display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px;
   }
-  h1 { margin: 0; font: 700 25px/1.2 Georgia, "Times New Roman", serif; }
-  .lead { margin: 6px 0 0; color: var(--muted); font-size: 12.5px; line-height: 1.5; }
-  .card {
-    min-width: 0;
-    background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 13px;
-  }
-  .field-label { display: block; margin: 0 0 7px; font-size: 11.5px; font-weight: 600; color: var(--muted); }
+  .page-head { margin-bottom: 0; }
   textarea.paste {
     display: block; width: 100%; min-height: 190px; resize: vertical; outline: none;
     padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px;
     background: var(--bg-elev); color: var(--ink);
-    font: 12.5px/1.6 ui-monospace, Consolas, monospace;
+    font: 12.5px/1.6 var(--font-mono);
   }
-  textarea.paste:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+  textarea.paste:focus { border-color: var(--accent); box-shadow: var(--focus-ring); }
   .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; margin-top: 9px; }
-  .btn {
-    display: inline-flex; align-items: center; justify-content: center; gap: 5px;
-    border: 1px solid var(--line); border-radius: 8px; background: var(--bg-elev); color: var(--ink);
-    cursor: pointer;
-  }
-  .btn:hover { border-color: var(--accent); color: var(--accent-ink); }
-  .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
-  .btn.primary:hover { filter: brightness(1.06); color: #fff; }
-  .btn.small { padding: 5px 10px; font-size: 12px; line-height: 1.25; }
-  .btn:disabled { opacity: .5; cursor: default; }
   .cols { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: 11.5px; }
   .cols select {
     padding: 4px 6px; border: 1px solid var(--line); border-radius: 7px;
@@ -138,18 +110,8 @@
   .pv-note { color: #9aa0a6; font-size: 12px; }
   .pv-stage { width: 100%; }
   .pv-content { margin: 0 auto; }
-  .toast {
-    position: fixed; left: 50%; bottom: 18px; z-index: 20;
-    transform: translate(-50%, 12px); opacity: 0; pointer-events: none;
-    max-width: calc(100vw - 32px); padding: 8px 13px; border-radius: 10px;
-    background: #22262b; color: #f2f3f5; font-size: 12px;
-    box-shadow: 0 8px 24px rgba(0, 0, 0, .28);
-    transition: opacity .18s, transform .18s;
-  }
-  .toast.show { opacity: 1; transform: translate(-50%, 0); }
   @media (max-width: 560px) {
-    .page { padding: 14px 10px 50px; }
-    h1 { font-size: 21px; }
+    .page { padding: 16px 12px 52px; }
     .preview { padding: 12px 13px; }
   }
 </style>
@@ -158,9 +120,10 @@
 <eon-header active="showoff" theme-id="themeBtn" brand></eon-header>
 
 <main class="page">
-  <section>
-    <h1>Содержимое сундуков</h1>
-    <p class="lead">Вставьте текст со списком (можно 100+ строк) — страница построит список и соберёт его в одну картинку для Discord. Длинный список можно разбить на несколько столбцов по ширине.</p>
+  <section class="page-head">
+    <div class="page-kicker">Showoff</div>
+    <h1 class="page-title">Содержимое сундуков</h1>
+    <p class="page-lead">Вставьте текст со списком (можно 100+ строк) — страница построит список и соберёт его в одну картинку для Discord. Длинный список можно разбить на несколько столбцов по ширине.</p>
   </section>
 
   <section class="card">

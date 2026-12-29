@@ -1,75 +1,35 @@
-/* Стили страницы-редактора каталога рецептов. Общая палитра — в theme.css. */
+/* Стили страницы-редактора каталога рецептов. Общая палитра и компоненты — в theme.css и ui.css. */
 :root {
-  --radius: 14px;
-  --shadow: 0 12px 35px rgba(44, 36, 25, .10);
   --editor-width: 1120px;
 }
-[data-theme="dark"] {
-  --shadow: 0 12px 35px rgba(0, 0, 0, .35);
-}
-
-* { box-sizing: border-box; }
 body {
   margin: 0;
   background: var(--bg);
   color: var(--ink);
-  font: 15px/1.55 ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  font: 15px/1.55 var(--font-ui);
   -webkit-font-smoothing: antialiased;
 }
 a { color: var(--accent-ink); }
 code {
-  font: 12.5px/1.4 ui-monospace, SFMono-Regular, Consolas, monospace;
+  font: 12.5px/1.4 var(--font-mono);
   background: var(--code-bg);
   border: 1px solid var(--line);
   border-radius: 5px;
   padding: 1px 5px;
 }
-.hidden { display: none !important; }
 .sr-only {
   position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
   overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0;
 }
 
-/* Шапка */
-.topbar {
-  position: sticky; top: 0; z-index: 20;
-  display: flex; align-items: center; gap: 12px;
-  padding: 10px max(18px, calc((100vw - var(--editor-width)) / 2));
-  background: color-mix(in srgb, var(--bg) 88%, transparent);
-  backdrop-filter: blur(8px);
-  border-bottom: 1px solid var(--line);
-}
-.back-link {
-  flex: none; text-decoration: none; font-weight: 600; font-size: 13px;
-  color: var(--muted);
-}
-.back-link:hover { color: var(--accent-ink); }
-.crumbs { flex: 1; font-size: 12.5px; color: var(--muted); }
-.crumbs .sep { margin: 0 6px; opacity: .6; }
-.crumbs b { color: var(--accent-ink); font-weight: 600; }
-.icon-btn {
-  width: 34px; height: 34px; border: 0; border-radius: 8px;
-  background: transparent; color: var(--muted); cursor: pointer; font-size: 17px;
-}
-.icon-btn:hover { background: var(--accent-soft); color: var(--accent-ink); }
-
 /* Основа */
 .editor-main {
   width: min(var(--editor-width), 100%);
   margin: 0 auto;
-  padding: 34px 22px 70px;
+  padding: 30px 24px 72px;
 }
 .hero { margin-bottom: 22px; }
-.kicker {
-  font-size: 11px; font-weight: 700; letter-spacing: .12em;
-  text-transform: uppercase; color: var(--accent); margin-bottom: 7px;
-}
-h1 {
-  margin: 0 0 10px;
-  font: 700 34px/1.15 Georgia, "Times New Roman", serif;
-  letter-spacing: -.01em;
-}
-.hero p { max-width: 780px; margin: 0 0 14px; color: var(--muted); }
+.hero .page-lead { margin-bottom: 14px; }
 .hero p code { white-space: nowrap; }
 .hero-steps { display: flex; flex-wrap: wrap; gap: 8px; }
 .hero-steps span {
@@ -122,21 +82,6 @@ h1 {
 .queue-actions .btn { padding: 6px 10px; font-size: 12px; }
 
 /* Поля и кнопки */
-.btn {
-  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
-  padding: 8px 13px;
-  border: 1px solid var(--line); border-radius: 9px;
-  background: var(--panel); color: var(--ink);
-  font: 600 13px/1.2 ui-sans-serif, system-ui, sans-serif;
-  cursor: pointer; text-decoration: none; white-space: nowrap;
-}
-.btn:hover { border-color: var(--accent); color: var(--accent-ink); }
-.btn.primary {
-  background: var(--accent); border-color: var(--accent); color: #fff9ef;
-}
-.btn.primary:hover { filter: brightness(1.05); color: #fff9ef; }
-.btn.ghost { background: transparent; }
-.btn:disabled { opacity: .5; cursor: not-allowed; }
 .file-btn { position: relative; overflow: hidden; }
 .file-btn input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
 
@@ -327,14 +272,11 @@ td.title { font-weight: 600; }
   background: var(--panel);
 }
 .token-row .btn { height: 35px; }
-.check-line {
-  display: inline-flex; align-items: center; gap: 7px;
-  margin: 9px 0 4px; font-size: 12.5px; color: var(--muted);
-  cursor: pointer;
+.publish-box .check-line {
+  margin: 9px 0 4px; font-size: 12.5px;
 }
-.check-line input {
+.publish-box .check-line input {
   width: 15px; height: 15px; margin: 0;
-  accent-color: var(--accent);
 }
 .publish-actions {
   display: flex; align-items: center; flex-wrap: wrap; gap: 12px;
@@ -384,21 +326,8 @@ td.title { font-weight: 600; }
   white-space: pre;
 }
 
-/* Уведомление */
-.toast {
-  position: fixed; left: 50%; bottom: 24px; z-index: 100;
-  padding: 10px 16px; border-radius: 9px;
-  background: #2b2620; color: #fff9ef;
-  font-size: 13px; box-shadow: 0 8px 24px rgba(0, 0, 0, .25);
-  opacity: 0; transform: translate(-50%, 14px); pointer-events: none;
-  transition: opacity .18s ease, transform .18s ease;
-}
-.toast.show { opacity: 1; transform: translate(-50%, 0); }
-
 @media (max-width: 760px) {
-  .topbar { padding: 8px 14px; }
-  .editor-main { padding: 24px 14px 54px; }
-  h1 { font-size: 27px; }
+  .editor-main { padding: 22px 14px 54px; }
   .panel { padding: 16px; }
   .panel-head { flex-direction: column; }
   .queue-item { flex-wrap: wrap; align-items: flex-start; }
