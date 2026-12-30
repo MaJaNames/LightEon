@@ -479,15 +479,22 @@
   function applyRatings(items) {
     items.forEach((item) => {
       item.power = computePower(item);
-      item.rating = { overall: 0, category: 0 };
+      item.rating = { category: 0, tag: 0, tagTotal: 0 };
     });
-    assignPercentileRating(items, 'overall');
     const byCategory = new Map();
+    const byTag = new Map();
     items.forEach((item) => {
       if (!byCategory.has(item.category)) byCategory.set(item.category, []);
       byCategory.get(item.category).push(item);
+      const tag = item.tag || '';
+      if (!byTag.has(tag)) byTag.set(tag, []);
+      byTag.get(tag).push(item);
     });
     byCategory.forEach((list) => assignPercentileRating(list, 'category'));
+    byTag.forEach((list) => {
+      list.forEach((item) => { item.rating.tagTotal = list.length; });
+      assignPercentileRating(list, 'tag');
+    });
   }
 
   function makeExcerpt(text, maxLength) {
@@ -1107,17 +1114,18 @@
     };
   }
 
-  function ratingLevelClass(value) {
-    if (value <= 0) return 'zero';
-    if (value >= 75) return 'high';
-    if (value >= 45) return 'mid';
-    return 'low';
+  function ratingHue(value) {
+    const number = Math.max(0, Math.min(100, Number(value) || 0));
+    if (number <= 50) return number;
+    if (number <= 72) return 50 + (number - 50) * (70 / 22);
+    if (number <= 80) return 120 + (number - 72) * (105 / 8);
+    return 225 + (number - 80) * 0.5;
   }
 
   function ratingTileHTML(label, value, caption) {
     const number = Math.max(0, Math.min(100, Math.round(Number(value) || 0)));
-    const level = ratingLevelClass(number);
-    return `<div class="rating-tile rating-tile-${level}">` +
+    const hue = Math.round(ratingHue(number) * 10) / 10;
+    return `<div class="rating-tile" style="--rating-hue:${esc(String(hue))}">` +
       `<div class="rating-tile-label">${esc(label)}</div>` +
       `<div class="rating-tile-value">${esc(String(number))}<span class="rating-max">/100</span></div>` +
       `<div class="rating-bar" role="img" aria-label="${esc(label)}: ${esc(String(number))} из 100">` +
@@ -1128,18 +1136,21 @@
   }
 
   function ratingSectionHTML(item) {
-    const rating = item.rating || { overall: 0, category: 0 };
-    const total = state.items.length;
-    const overallCaption = `среди всех ${fmtNum(total)} ${plural(total, 'предмета', 'предметов', 'предметов')}`;
+    const rating = item.rating || { category: 0, tag: 0, tagTotal: 0 };
+    const tag = item.tag || '';
+    const tagTotal = rating.tagTotal || (tag ? state.items.filter((entry) => entry.tag === tag).length : 0);
+    const tagCaption = tag
+      ? `в теге [${tag}] · ${fmtNum(tagTotal)} ${plural(tagTotal, 'предмет', 'предмета', 'предметов')}`
+      : 'без тега';
     const categoryCaption = `в категории «${item.category}»`;
     const hasStats = item.power > 0;
     const note = hasStats
-      ? 'Оценка по характеристикам, эффектам и параметрам без учёта редкости; категорийная — среди предметов той же категории.'
+      ? 'Оценка по характеристикам, эффектам и параметрам без учёта редкости; рейтинг в теге — среди предметов того же тега, в категории — среди предметов той же категории. Цвет шкалы: красный — низкий, жёлтый — средний, зелёный — высокий, синий — выше 80.'
       : 'Числовые характеристики не указаны — рейтинг 0.';
     return `<section class="item-section item-section-rating" aria-label="Рейтинг предмета">` +
       `<h3 class="item-section-title">Рейтинг</h3>` +
       `<div class="item-rating">` +
-        ratingTileHTML('Общий рейтинг', rating.overall, overallCaption) +
+        ratingTileHTML('Рейтинг в теге', rating.tag, tagCaption) +
         ratingTileHTML('В категории', rating.category, categoryCaption) +
       `</div>` +
       `<p class="rating-note">${esc(note)}</p>` +
