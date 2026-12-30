@@ -1,7 +1,7 @@
 /* Service worker: кеширует оболочку сайта, данные и ресурсы для офлайн-режима. */
 'use strict';
 
-const CACHE_NAME = 'eon-sveta-v10';
+const CACHE_NAME = 'eon-sveta-v11';
 const CACHE_PREFIX = 'eon-sveta-';
 
 const PRECACHE = [

@@ -32,6 +32,37 @@
   ];
   const KEY_STATS = new Set(['ОЗ', 'АТК', 'ШП', 'КШ', 'КУ', 'ЗС']);
 
+  /* Веса рейтинга по таблицам стоимости характеристик (без учёта редкости). */
+  const RATING_WEIGHTS = {
+    'оз': 5, 'мз': 4, 'мс': 8,
+    'атк': 20, 'шп': 50, 'кш': 40, 'ку': 30,
+    'блокирование': 20, 'базовая защита': 48,
+    'уклонение': 26, 'базовое уклонение': 36,
+    'скрытность': 2, 'внимательность': 2, 'инициатива': 2,
+    'сложность попадания': 25,
+    'деф(а)': 30, 'укл(а)': 30,
+    'зс': 26, 'голод': 5, 'часы': 2,
+    'полет': 150,
+    'переносимый вес': 3, 'число переносимых слотов': 1,
+    'хранилище': 1, 'грузоподъемность': 3,
+    'шанс сохранения зс': 4,
+    'оп': 100,
+    'дебафф шп': 25
+  };
+  const RATING_IGNORED = new Set(['кц', 'авх', 'кд', 'прочность', 'расход прочности']);
+  const RATING_DOT = new Set(['кровотечение', 'отравление', 'ожог', 'гниение']);
+  const RATING_CONDITION_BASE = {
+    'дурман': 350, 'страх': 250, 'обезоружен': 300, 'упал': 250,
+    'слепота': 180, 'замедление': 200, 'заморожен': 400,
+    'сложная местность': 150, 'ослаблен': 250
+  };
+  const RATING_CURE_FACTOR = {
+    'проклятие': 1.3, 'заморожен': 1.2, 'дурман': 1.2, 'обезоружен': 1.1,
+    'страх': 1.1, 'кровотечение': 1, 'отравление': 1, 'ожог': 1,
+    'гниение': 1, 'ослаблен': 1, 'замедление': 1, 'слепота': 0.8,
+    'сложная местность': 0.7
+  };
+
   const state = {
     items: [],
     byId: new Map(),
@@ -297,6 +328,166 @@
       const name = String(effect.name || 'Эффект').trim();
       return `${mode ? `${mode} ` : ''}${name}${parts.length ? ` (${parts.join(', ')})` : ''}`;
     }).join('; ');
+  }
+
+  /* ---------- Рейтинг предметов ---------- */
+
+  function ratingKey(value) {
+    return String(value == null ? '' : value)
+      .toLowerCase()
+      .replace(/ё/g, 'е')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+
+  function ratingEffectName(value) {
+    return ratingKey(value).replace(/x/g, 'х');
+  }
+
+  function ratingNumber(value) {
+    const text = String(value == null ? '' : value).replace(/−/g, '-').replace(',', '.');
+    const match = text.match(/[+\-]?\d+(?:\.\d+)?/);
+    return match ? Number(match[0]) : 0;
+  }
+
+  function ratingAttackEV(value) {
+    if (value == null || value === '') return 0;
+    const compact = String(value).replace(/−/g, '-').replace(/\s+/g, '').toLowerCase();
+    const match = compact.match(/(\d+)d(\d+)([+\-]\d+)?/);
+    if (!match) return ratingNumber(value);
+    const count = Number(match[1]);
+    const sides = Number(match[2]);
+    const flat = match[3] ? Number(match[3]) : 0;
+    return count * (sides + 1) / 2 + flat;
+  }
+
+  function ratingEffectScore(effect) {
+    if (!effect) return 0;
+    const name = ratingEffectName(effect.name);
+    const mode = effect.mode || 'D';
+    const value = Number(effect.value) || 0;
+    const dur = Number(effect.dur) || 0;
+    const prob = Number(effect.prob) || 0;
+    const count = Math.max(1, Number(effect.count) || 1);
+    if (mode === 'R') {
+      return 500 * (RATING_CURE_FACTOR[name] || 1) * (prob / 100);
+    }
+    const turns = Math.max(1, dur);
+    if (RATING_DOT.has(name)) {
+      return (value * turns * 20 + 80 * turns) * (prob / 100) * count;
+    }
+    if (name === 'проклятие') {
+      return (300 + value * 6) * turns * (prob / 100) * count;
+    }
+    const base = RATING_CONDITION_BASE[name] || 220;
+    return base * turns * (prob / 100) * count;
+  }
+
+  function computePower(item) {
+    const entries = item.statEntries || [];
+    const labels = new Set();
+    let score = 0;
+    let buffScore = 0;
+    let attackEV = 0;
+
+    entries.forEach((entry) => {
+      if (!entry || entry.note) return;
+      const key = ratingKey(entry.label);
+      labels.add(key);
+      if (RATING_IGNORED.has(key)) return;
+      const weight = RATING_WEIGHTS[key];
+      if (!weight) return;
+      let contribution = 0;
+      if (key === 'атк') {
+        attackEV = ratingAttackEV(entry.value);
+        contribution = attackEV * weight;
+      } else if (key === 'дебафф шп' || key === 'переносимый вес') {
+        contribution = Math.abs(ratingNumber(entry.value)) * weight;
+      } else {
+        contribution = ratingNumber(entry.value) * weight;
+      }
+      score += contribution;
+      if (item.category === 'Зелья' && key !== 'оз') buffScore += contribution;
+    });
+
+    const needStorageExtras = !labels.has('число переносимых слотов');
+    const needWeightExtras = !labels.has('переносимый вес');
+    if (needStorageExtras || needWeightExtras) {
+      let storageTaken = false;
+      let weightTaken = false;
+      (item.notes || []).forEach((note) => {
+        const text = ratingKey(note);
+        if (needStorageExtras && !storageTaken) {
+          const match = text.match(/^хранилище:\s*([+\-]?\d+(?:\.\d+)?)/);
+          if (match) {
+            score += Math.abs(Number(match[1])) * RATING_WEIGHTS['хранилище'];
+            storageTaken = true;
+          }
+        }
+        if (needWeightExtras && !weightTaken) {
+          const match = text.match(/^грузоподъемность:\s*([+\-]?\d+(?:\.\d+)?)/);
+          if (match) {
+            score += Math.abs(Number(match[1])) * RATING_WEIGHTS['грузоподъемность'];
+            weightTaken = true;
+          }
+        }
+      });
+    }
+
+    const effects = item.raw && Array.isArray(item.raw.effects) ? item.raw.effects : [];
+    let effectsScore = 0;
+    effects.forEach((effect) => { effectsScore += ratingEffectScore(effect); });
+    score += effectsScore;
+
+    if (item.category === 'Оружие' && (attackEV > 0 || effectsScore > 0)) {
+      const rangeMatch = String(item.parsed && item.parsed.range || '').match(/ОП\s*(\d+)/i);
+      if (rangeMatch) {
+        const range = Number(rangeMatch[1]);
+        if (range > 1) score += (range - 1) * 30;
+      }
+    }
+
+    if (item.category === 'Зелья') {
+      const rounds = Number(item.raw && item.raw.rounds) || 0;
+      if (rounds > 1) score += buffScore * (rounds - 1);
+    }
+
+    return score;
+  }
+
+  function assignPercentileRating(list, key) {
+    const total = list.length;
+    if (!total) return;
+    if (total === 1) {
+      list[0].rating[key] = 0;
+      return;
+    }
+    const scores = list.map((item) => item.power).sort((a, b) => a - b);
+    list.forEach((item) => {
+      const target = item.power - 1e-9;
+      let low = 0;
+      let high = scores.length;
+      while (low < high) {
+        const mid = (low + high) >> 1;
+        if (scores[mid] < target) low = mid + 1;
+        else high = mid;
+      }
+      item.rating[key] = Math.round(100 * low / (scores.length - 1));
+    });
+  }
+
+  function applyRatings(items) {
+    items.forEach((item) => {
+      item.power = computePower(item);
+      item.rating = { overall: 0, category: 0 };
+    });
+    assignPercentileRating(items, 'overall');
+    const byCategory = new Map();
+    items.forEach((item) => {
+      if (!byCategory.has(item.category)) byCategory.set(item.category, []);
+      byCategory.get(item.category).push(item);
+    });
+    byCategory.forEach((list) => assignPercentileRating(list, 'category'));
   }
 
   function makeExcerpt(text, maxLength) {
@@ -916,6 +1107,45 @@
     };
   }
 
+  function ratingLevelClass(value) {
+    if (value <= 0) return 'zero';
+    if (value >= 75) return 'high';
+    if (value >= 45) return 'mid';
+    return 'low';
+  }
+
+  function ratingTileHTML(label, value, caption) {
+    const number = Math.max(0, Math.min(100, Math.round(Number(value) || 0)));
+    const level = ratingLevelClass(number);
+    return `<div class="rating-tile rating-tile-${level}">` +
+      `<div class="rating-tile-label">${esc(label)}</div>` +
+      `<div class="rating-tile-value">${esc(String(number))}<span class="rating-max">/100</span></div>` +
+      `<div class="rating-bar" role="img" aria-label="${esc(label)}: ${esc(String(number))} из 100">` +
+        `<span style="width:${esc(String(number))}%"></span>` +
+      `</div>` +
+      `<div class="rating-tile-caption">${esc(caption)}</div>` +
+    `</div>`;
+  }
+
+  function ratingSectionHTML(item) {
+    const rating = item.rating || { overall: 0, category: 0 };
+    const total = state.items.length;
+    const overallCaption = `среди всех ${fmtNum(total)} ${plural(total, 'предмета', 'предметов', 'предметов')}`;
+    const categoryCaption = `в категории «${item.category}»`;
+    const hasStats = item.power > 0;
+    const note = hasStats
+      ? 'Оценка по характеристикам, эффектам и параметрам без учёта редкости; категорийная — среди предметов той же категории.'
+      : 'Числовые характеристики не указаны — рейтинг 0.';
+    return `<section class="item-section item-section-rating" aria-label="Рейтинг предмета">` +
+      `<h3 class="item-section-title">Рейтинг</h3>` +
+      `<div class="item-rating">` +
+        ratingTileHTML('Общий рейтинг', rating.overall, overallCaption) +
+        ratingTileHTML('В категории', rating.category, categoryCaption) +
+      `</div>` +
+      `<p class="rating-note">${esc(note)}</p>` +
+    `</section>`;
+  }
+
   function buildModalHTML(item) {
     const nav = modalNavInfo(item.id);
     const navHtml = nav.total > 1
@@ -967,6 +1197,7 @@
         `<button class="icon-btn modal-close" type="button" data-close aria-label="Закрыть">✕</button>` +
       `</div>` +
       `<div class="ui-dialog-body item-modal-body">` +
+        ratingSectionHTML(item) +
         properties +
         description +
         `<section class="item-section"><h3 class="item-section-title">Эффекты</h3>${effects}</section>` +
@@ -1169,6 +1400,7 @@
         items.sort((a, b) =>
           (RARITY_ORDER.indexOf(a.rarityCode) - RARITY_ORDER.indexOf(b.rarityCode)) || (a.id - b.id)
         );
+        applyRatings(items);
         state.items = items;
         state.byId = new Map(items.map((item) => [item.id, item]));
         state.loading = false;
