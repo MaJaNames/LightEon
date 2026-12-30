@@ -387,12 +387,6 @@
     return base * turns * (prob / 100) * count;
   }
 
-  /* Шанс крита по правилу «КШ + d100 ≥ 95», с которым срабатывают эффекты снаряжения. */
-  function ratingCritChance(item) {
-    const crit = Number(item.raw && item.raw.crit) || 0;
-    return Math.max(0.06, Math.min(1, (6 + crit) / 100));
-  }
-
   function computePower(item) {
     const entries = item.statEntries || [];
     const labels = new Set();
@@ -447,13 +441,7 @@
 
     const effects = item.raw && Array.isArray(item.raw.effects) ? item.raw.effects : [];
     let effectsScore = 0;
-    const critChance = ratingCritChance(item);
-    effects.forEach((effect) => {
-      const effectScore = ratingEffectScore(effect);
-      effectsScore += (effect.mode || 'D') === 'D' && item.kind === 'equipment'
-        ? effectScore * critChance
-        : effectScore;
-    });
+    effects.forEach((effect) => { effectsScore += ratingEffectScore(effect); });
     score += effectsScore;
 
     if (item.category === 'Оружие' && (attackEV > 0 || effectsScore > 0)) {
